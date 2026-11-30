@@ -53,7 +53,8 @@ test('4–7 choice judgements, three lives, result screen, retry', async ({ page
   const stored = await page.evaluate(() =>
     JSON.parse(localStorage.getItem('motion-eye:records') ?? '{}'),
   );
-  expect(stored.version).toBe(1);
+  expect(stored.version).toBe(2);
+  expect(stored.lifetimeStats.totalGames).toBe(1);
   expect(stored.records).toHaveLength(1);
   await page.getByTestId('retry').click();
   await expect(page.getByTestId('countdown')).toHaveText('3');
