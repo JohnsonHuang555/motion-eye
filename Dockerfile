@@ -1,5 +1,6 @@
 # Motion Eye — multi-stage image.
 #   dev   : hot-reload development server (source bind-mounted, node_modules in a named volume)
+#   e2e   : Playwright runner on the same Node.js 24 base (browser + system libraries baked in)
 #   build : production build (Next.js standalone output)
 #   prod  : minimal runtime image, non-root
 ARG NODE_VERSION=24
@@ -32,12 +33,29 @@ RUN --mount=type=cache,id=motion-eye-pnpm,target=/pnpm/store,uid=1000,gid=1000 \
 
 # —— Development ————————————————————————————————————————————————————————
 FROM base AS dev
-ENV NODE_ENV=development \
-    HOME=/tmp
+# NODE_ENV is deliberately NOT set: `next dev` sets development itself, and a global
+# NODE_ENV=development would break `pnpm build` run inside this container.
+ENV HOME=/tmp
 EXPOSE 3000
 # Source is bind-mounted at /app and node_modules lives in a named volume (see compose.yaml).
 # Installing on start keeps the volume in sync with pnpm-lock.yaml (fast no-op when unchanged).
 CMD ["sh", "-c", "pnpm install --frozen-lockfile && pnpm dev --hostname 0.0.0.0 --port 3000"]
+
+# —— E2E (Playwright) ——————————————————————————————————————————————————
+# Same Node.js/pnpm as everything else (the official Playwright image ships another Node.js
+# without corepack). The browser version follows @playwright/test in package.json.
+FROM base AS e2e
+USER root
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    HOME=/tmp \
+    CI=1
+RUN PW_VERSION="$(node -p "require('./package.json').devDependencies['@playwright/test']")" \
+ && npm_config_store_dir=/tmp/root-store pnpm dlx "playwright@${PW_VERSION}" install --with-deps chromium \
+ && chmod -R a+rX "$PLAYWRIGHT_BROWSERS_PATH" \
+ && chmod -R a+rwX "$COREPACK_HOME" \
+ && rm -rf /tmp/* /root/.cache /var/lib/apt/lists/*
+USER node
+CMD ["sh", "-c", "node --version && pnpm install --frozen-lockfile && pnpm test:e2e"]
 
 # —— Production build ———————————————————————————————————————————————————
 FROM deps AS build

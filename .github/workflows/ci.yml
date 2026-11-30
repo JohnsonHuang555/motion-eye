@@ -143,7 +143,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: printf 'UID=%s\nGID=%s\n' "$(id -u)" "$(id -g)" > .env
-      - run: docker compose --profile e2e run --rm e2e
+      - run: docker compose --profile e2e run --build --rm e2e
       - name: Reports belong to the host user; no build output on the host
         if: ${{ !cancelled() }}
         run: |
