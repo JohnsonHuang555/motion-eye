@@ -1,9 +1,12 @@
 # Motion Eye — Docker development environment (no Node.js or pnpm needed on the host).
 #
-#   docker compose up --build                         # dev server → http://localhost:3000
-#   docker compose run --rm app pnpm lint             # lint / typecheck / test / build (see README)
-#   docker compose --profile prod up --build prod     # production image → http://localhost:3001
+#   docker compose up --build -d app                  # dev server → http://localhost:3000
+#   docker compose exec app pnpm lint                 # lint / typecheck / test / build (see README)
+#   docker compose --profile prod up --build -d prod  # production image → http://localhost:3001
 #   docker compose --profile e2e run --rm e2e         # Playwright E2E in the official browser image
+#
+# The host only needs Docker. node_modules, .next and the pnpm store live in named volumes; Docker
+# creates empty mount-point directories for them in the project folder (no packages on the host).
 name: motion-eye
 
 services:
@@ -17,13 +20,15 @@ services:
     environment:
       WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
       NEXT_TELEMETRY_DISABLED: '1'
+      HOME: /tmp
     volumes:
       - .:/app # source code (hot reload)
       - node_modules:/app/node_modules # dependencies stay inside Docker
       - next_cache:/app/.next
       - pnpm_store:/pnpm/store
-    # The image runs as the non-root `node` user (uid 1000). On Linux hosts whose user is not
-    # uid 1000, run with: UID=$(id -u) GID=$(id -g) docker compose up  (see README).
+    # Non-root. Defaults to uid/gid 1000 (`node`); on Linux hosts with another uid put UID/GID in
+    # .env (see README) so files written through the bind mount belong to you. The named volumes are
+    # writable for any uid.
     user: '${UID:-1000}:${GID:-1000}'
     init: true
 
@@ -48,20 +53,32 @@ services:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
       COREPACK_HOME: /tmp/corepack
       npm_config_store_dir: /pnpm/store
+      HOST_UID: ${UID:-1000}
+      HOST_GID: ${GID:-1000}
     volumes:
       - .:/app
       - e2e_node_modules:/app/node_modules # separate volume: different base image
+      - e2e_next:/app/.next # the E2E production build stays out of the host folder
       - pnpm_store:/pnpm/store
-    user: '${UID:-1000}:${GID:-1000}'
+    # Starts as root only to hand the (root-owned, freshly created) named volumes to the host uid,
+    # then drops privileges, so reports written to the bind mount belong to the host user.
+    user: '0:0'
     ipc: host
     init: true
-    command: >
-      sh -c "mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin &&
-             export PATH=/tmp/bin:$$PATH &&
-             pnpm install --frozen-lockfile && pnpm test:e2e"
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        chown "$$HOST_UID:$$HOST_GID" /app/node_modules /app/.next /pnpm/store
+        exec setpriv --reuid="$$HOST_UID" --regid="$$HOST_GID" --clear-groups sh -c '
+          mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin &&
+          export PATH=/tmp/bin:$$PATH && node --version &&
+          pnpm install --frozen-lockfile && pnpm test:e2e'
 
 volumes:
   node_modules:
   e2e_node_modules:
+  e2e_next:
   next_cache:
   pnpm_store:

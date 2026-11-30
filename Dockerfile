@@ -18,7 +18,12 @@ RUN corepack enable \
 WORKDIR /app
 USER node
 COPY --chown=node:node package.json ./
-RUN corepack install
+RUN corepack install \
+ # The dev container may run as the host's uid (compose `user:`), not only as `node` (1000).
+ # Named volumes are initialised from these directories, so make them writable for any uid
+ # (sticky bit like /tmp). Corepack's cache must be readable/writable for that uid too.
+ && chmod 1777 /app/node_modules /app/.next "$PNPM_HOME/store" \
+ && chmod -R a+rwX "$COREPACK_HOME"
 
 FROM base AS deps
 COPY --chown=node:node package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
@@ -27,7 +32,8 @@ RUN --mount=type=cache,id=motion-eye-pnpm,target=/pnpm/store,uid=1000,gid=1000 \
 
 # —— Development ————————————————————————————————————————————————————————
 FROM base AS dev
-ENV NODE_ENV=development
+ENV NODE_ENV=development \
+    HOME=/tmp
 EXPOSE 3000
 # Source is bind-mounted at /app and node_modules lives in a named volume (see compose.yaml).
 # Installing on start keeps the volume in sync with pnpm-lock.yaml (fast no-op when unchanged).
