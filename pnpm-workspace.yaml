@@ -1,0 +1,12 @@
+# Single-package repo; this file holds pnpm settings.
+# Packages allowed to run install scripts (pnpm 10 blocks them by default).
+onlyBuiltDependencies:
+  - sharp
+  - unrs-resolver
+
+peerDependencyRules:
+  # eslint-config-next 16 still pulls eslint-plugin-react / -import / -jsx-a11y,
+  # whose peer ranges stop at ESLint 9. ESLint 9 is end-of-life, so we run ESLint 10
+  # and rely on `pnpm lint` in CI to prove the combination works. See docs/TECHNICAL_SPEC.md.
+  allowedVersions:
+    eslint: '10'
