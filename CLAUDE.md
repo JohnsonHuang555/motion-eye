@@ -16,6 +16,8 @@ Read `docs/TECHNICAL_SPEC.md` and `docs/GAME_BALANCE.md` before changing game co
    through state, props, context or Zustand.
 5. Timers and async callbacks must be bound to a session (`GameSession.schedule`) and re-check the
    question id. Clean up every timer, frame, observer and listener.
+   Stage size checks compare with the **session baseline**; never reset a known observation at start,
+   never rely on ResizeObserver firing again. The target font is fixed per session before measuring.
 
 ## Rules & balance
 
@@ -28,6 +30,10 @@ Read `docs/TECHNICAL_SPEC.md` and `docs/GAME_BALANCE.md` before changing game co
 
 10. **Mock data is never player data.** Never write mock, debug or harness sessions into records.
 11. Storage changes must keep the schema versioned and handle corrupt / unknown / failing storage.
+    Keep **schema**, **ruleset** and **app** versions apart. Never delete records because their
+    ruleset differs; validate structure and consistency, not current GBS numbers. Lifetime statistics
+    are stored, never recomputed from the (bounded) recent list. Never overwrite data you could not
+    back up first (see `docs/TECHNICAL_SPEC.md` §8).
 
 ## Process
 
@@ -35,6 +41,8 @@ Read `docs/TECHNICAL_SPEC.md` and `docs/GAME_BALANCE.md` before changing game co
 13. **Do not build the next phase early** (see `docs/ROADMAP.md`).
 14. **Every result needs verifiable evidence**: run `pnpm lint`, `pnpm typecheck`, `pnpm test`,
     `pnpm build` (and `pnpm test:e2e` for flow changes). Report anything not run as NOT RUN — never as PASS.
+    Reproduce a bug with a failing test before fixing it. Never make CI pass by removing tests,
+    lowering assertions or `continue-on-error`. Do not hide peer-dependency problems with overrides.
 15. Use Conventional Commits.
 
 ## Commands

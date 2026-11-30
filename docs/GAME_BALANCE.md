@@ -103,3 +103,17 @@ No speed bonus.
 6. Distractor difficulty (similar glyphs) is fair at small sizes on mobile screens.
 7. The 40-unit vertical margin and the 112-unit font size are readable on 360-px-wide phones.
 8. A 2.5 s mode-switch notice is long enough to read and short enough not to break flow.
+
+## 8. Ruleset versioning and records
+
+- **Ruleset version** (`gbs-0.1`) identifies the game rules and balance numbers a run was played with.
+  It is independent of the **schema version** (layout of stored data, currently 2) and the **app
+  version** (`package.json`). The storage schema migration in the Phase 2A review fixes did **not**
+  change any rule, so the ruleset stays `gbs-0.1`.
+- Any change to a value in this document bumps the ruleset version (e.g. `gbs-0.2`) and records why.
+- Stored records keep the ruleset version they were played with. A new ruleset never invalidates or
+  deletes older records, and older scores are never recalculated with new rules.
+- Scores of different rulesets are not considered comparable. The home page shows the personal best of
+  the **current** ruleset only (or "尚無紀錄" when there is none). Bests of every ruleset are kept
+  (`rulesetBests`) for a future profile page. Lifetime totals (games, answers, play time …) are counted
+  across all rulesets and are not reset by a ruleset update.

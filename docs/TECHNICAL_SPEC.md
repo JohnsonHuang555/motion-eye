@@ -17,9 +17,17 @@
 Version notes:
 
 - **TypeScript 6.0** (not 7.0): `typescript-eslint` supports `<6.1`; TS 7 would break linting.
-- **ESLint 10**: ESLint 9 is end-of-life. `eslint-config-next` still depends on `eslint-plugin-react`,
-  `-import` and `-jsx-a11y`, whose declared peer ranges stop at ESLint 9. `pnpm-workspace.yaml`
-  documents the allowance; `pnpm lint` runs cleanly (verified locally and in CI).
+- **ESLint 10** (review P2-04): `eslint-config-next` officially supports ESLint 10 since 16.4.0 (Next.js
+  docs, `03-api-reference/05-config/03-eslint.md`), while every `eslint@9` release is marked deprecated
+  on npm ("no longer supported"). The docs also state that some bundled plugins do not list ESLint 10
+  in their peer ranges yet: `eslint-plugin-react@7.37.5` (`^9.7`), `eslint-plugin-import@2.32.0` (`^9`)
+  and `eslint-plugin-jsx-a11y@6.10.2` (`^9`) — all latest releases. The earlier `peerDependencyRules`
+  override that hid these warnings was **removed**; `pnpm install` now reports them honestly. Rules of
+  all three plugins were verified to execute under ESLint 10 (`react/jsx-key`,
+  `import/no-anonymous-default-export`, `jsx-a11y/alt-text`, `react-hooks/rules-of-hooks`). All other
+  peer ranges are satisfied (Next 16.4.6 ↔ React 19.3, RTL 16.3 ↔ React 19 / DOM 10, typescript-eslint
+  8.74 ↔ TS < 6.1 / ESLint 10, Vitest 5.1 ↔ Vite 8 / Node ≥ 24, jest-dom 8 ↔ Vitest 5, Playwright 1.65
+  ↔ Next ≥ 1.51). Re-check when the plugins publish ESLint 10 ranges.
 - **pnpm 10.34.9** (10.x line) rather than 12.x: pinned to a line whose behaviour (`onlyBuiltDependencies`,
   frozen lockfile) is known and verified here.
 - Fonts are bundled from `@fontsource-variable/*` (no network fetch at build time).
@@ -129,6 +137,7 @@ interface FrameScheduler {
 
 ```ts
 interface Renderer {
+  beginSession(): void; // per-session preparation (target font) — called at start()
   prepare(content): Promise<TargetSize>;
   play(plan): Playback;
   clear(): void;
@@ -137,12 +146,22 @@ interface Renderer {
 ```
 
 - Phase 2A implementation: DOM element inside a 1000×600 logical layer scaled with `transform: scale()`.
-- `prepare` sets the text, waits for the target font (`document.fonts.load` + `ready`, capped at 2 s),
-  then measures `offsetWidth/offsetHeight` in logical units. It runs during READY, so motion starts with a
-  stable width.
+- **Target Font Policy** (`renderer/target-font.ts`, review P2-02): `beginSession()` (called at
+  `start()`, i.e. during the countdown) decides once per session between `primary` (bundled
+  JetBrains Mono loaded) and `fallback` (load failed or not finished within 2 s). The fallback is an
+  explicit stack **without** the primary family, so a late load can never swap the glyphs mid-flight;
+  the choice stays fixed for the whole session and the next session may use the primary font. The
+  timeout is always released; decisions of an older session or a disposed renderer are ignored
+  (generation check → `prepare` rejects, the controller ignores it for stale sessions).
+- `prepare` sets the text, applies the session font, then measures `offsetWidth/offsetHeight` in
+  logical units. It runs during READY, so motion starts with a stable width.
 - `play` samples `sampleMotion(plan, frameTime − t0)` on every rAF: position depends only on elapsed time
   (60/120/144 Hz and dropped frames all give the same speed). Completion requires the target to be fully
-  off-stage. Diagnostics: frames, mean and max frame gap, actual travel time.
+  off-stage. Diagnostics (P2-01): painted frames (incl. the first), max/mean gap between painted frames
+  (the delay before the first frame is not a gap), actual travel time, font choice. Frame timestamps are
+  treated as monotonic (no negative gaps, no backwards motion); a cancelled pass reports nothing.
+  Diagnostics reach React only once per pass (snapshot), never per frame. No rule uses them in Phase 2A
+  (a ranked frame-quality policy is a later phase).
 - After playback (or cancel) the target is hidden and its text cleared — the answer is not left in the DOM.
 - A Canvas 2D renderer can implement the same interface later; none is built now.
 
@@ -163,28 +182,71 @@ interface Renderer {
 
 Resources released on dispose: timers (`GameSession`), rAF (renderer playback), ResizeObserver and
 matchMedia listener (stage), keyboard / visibility / pagehide listeners (hooks), store subscription.
+Stage observation lifecycle (review P1-03):
+
+- _Latest observation_ — last size reported by the currently mounted stage (cleared when it unmounts).
+- _Session baseline_ — taken from the latest observation at `start()`; when the stage mounts after the
+  session, its first observation becomes the baseline. No new ResizeObserver callback is required.
+- Every observation is compared with the baseline (not with the previous one), so many small changes
+  that add up to more than max(24 px, 3 %) are detected.
+- _Stage mount identity_ — `attachStage()` returns a handle; only the latest mounted stage may report,
+  detached stages are ignored and their size is never reused. An observation made before the
+  controller exists (child effects run before the parent's) is handed over when it is created.
+
 React Strict Mode: the session starts on a 0 ms timer that the discarded first effect pass cancels, so
 only one session is created (covered by a test).
 
-## 8. Storage schema
+## 8. Storage schema (V2)
 
-```json
-// localStorage["motion-eye:records"]
-{ "version": 1, "records": [GameRecord, …] }   // newest first, max 200
+```jsonc
+// localStorage["motion-eye:records"] — ONE payload, written with ONE setItem (no partial writes)
+{
+  "version": 2,                         // schema version
+  "meta": { "appVersion": "0.2.0", "updatedAt": 1764500000000, "migratedFrom": 1 },
+  "records": [GameRecord, …],           // recent runs, newest first, max 200
+  "lifetimeStats": LifetimeStats,       // career totals — never derived from `records`
+  "rulesetBests": { "gbs-0.1": RulesetBest, … },
+  "recentSessionIds": ["…", …],         // idempotency ledger, last 1000 saved runs
+  "quarantine": [{ "reason", "at", "value" }, …]   // invalid entries, max 50
+}
 ```
 
-| Situation                           | Behaviour                                                                                  |
-| ----------------------------------- | ------------------------------------------------------------------------------------------ |
-| Invalid JSON / wrong shape          | `corrupted`; raw value copied to `motion-eye:records:corrupted:<ts>`; rebuilt on next save |
-| Invalid individual entries          | dropped on read, valid ones kept                                                           |
-| Unknown newer version               | read-only: saving is refused (`unknown-version`) to protect newer data                     |
-| Storage unavailable / SecurityError | `unavailable`                                                                              |
-| Quota exceeded                      | `quota-exceeded`                                                                           |
-| Duplicate session id                | `duplicate` (idempotent)                                                                   |
-| Debug session                       | `skipped-debug` (never written)                                                            |
-| Interrupted session                 | never offered to the repository                                                            |
+`LifetimeStats`: totalGames, totalCorrect, totalWrong (incl. time-outs), totalTimeout, totalAnswered,
+totalPlaytimeMs, bestScore, highestPassedLevel, maxCombo, fastestSuccessfulBaseDurationMs,
+first/lastCompletedAt. `RulesetBest`: games, bestScore (+ session id, time), highestPassedLevel,
+maxCombo, fastest base duration — per ruleset. Pure rules live in `domain/records.ts`.
 
-Save failures are shown on the result screen.
+Three versions are kept apart: **schema** (`version`), **ruleset** (`rulesetVersion` on each record and
+best) and **app** (`meta.appVersion`). Record validation is structural and ruleset-agnostic.
+
+| Situation                                                 | Behaviour                                                                                                                                                                                                                                                                              |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal save                                               | record prepended (≤ 200), lifetime + ruleset best updated, id added to the ledger                                                                                                                                                                                                      |
+| Best record pruned from `records`                         | lifetime/ruleset bests unaffected                                                                                                                                                                                                                                                      |
+| Duplicate session id (recent records or ledger)           | `duplicate`, nothing counted                                                                                                                                                                                                                                                           |
+| Debug session                                             | `skipped-debug`, nothing written                                                                                                                                                                                                                                                       |
+| Interrupted session                                       | never offered to the repository                                                                                                                                                                                                                                                        |
+| V1 payload                                                | migrated in memory: valid records kept, statistics rebuilt from them (deduplicated), invalid entries quarantined; persisted by the next successful save. A failed write leaves V1 untouched. Records V1 had already pruned cannot be recovered — totals only cover what still existed. |
+| Invalid entries inside a V2 payload                       | moved to `quarantine` on the next save (overflow > 50 is first copied to `motion-eye:records:quarantine:<ts>`, verified)                                                                                                                                                               |
+| Invalid JSON / broken structure / inconsistent statistics | `corrupted`. Queries show a salvaged view (valid records). On save the raw value is copied to `motion-eye:records:corrupted:<ts>` and **read back**; only then is the payload rebuilt from the salvaged records. If the backup fails: `backup-failed`, original untouched              |
+| Unknown newer schema version                              | read-only (`unknown-version`); never overwritten                                                                                                                                                                                                                                       |
+| Storage unavailable / SecurityError                       | `unavailable`                                                                                                                                                                                                                                                                          |
+| Quota exceeded                                            | `quota-exceeded`; previous payload unchanged                                                                                                                                                                                                                                           |
+
+Idempotency scope and cost: a session id is a duplicate if it is in the recent records or in the ledger
+of the last 1000 saved ids (32 hex chars ≈ 35 KB). A re-submission older than 1000 runs would be
+accepted again — real duplicates come from the same in-memory session within seconds, and the controller
+commits once per session, so a bounded window was chosen over storing all history.
+
+Validation (records): non-negative integers for score/counts/combo/levels, reachedLevel ≥ 1,
+accuracy ∈ [0,1] and equal to correct/answered (± 1e-6), durations non-negative, base/actual travel
+positive or null, finite epoch timestamps with completedAt ≥ startedAt, totalAnswered = correct + wrong,
+timeout ≤ wrong, maxCombo ≤ correct, highestPassedLevel ≤ reachedLevel, no fastest time or passed level
+without a correct answer. GBS-specific numbers (level caps, digit counts, score formula) are not checked.
+Lifetime statistics have equivalent consistency checks; the sum of `rulesetBests[*].games` must equal
+`totalGames` and no record may beat `bestScore`.
+
+Save results are shown on the result screen; a failed save never hides the result.
 
 ## 9. Debug panel & test harness
 
@@ -209,10 +271,11 @@ E2E never uses a debug API to learn answers: it reads the number while it moves,
 
 ## 11. Known technical limitations
 
-- Docker images and the CI workflow were **not executed** in the development environment (no registry
-  access); they are validated by `docker compose config` only. See TEST_REPORT.md.
+- Docker cannot run in the agent's development environment (no registry access); the Docker flows are
+  verified by the GitHub Actions jobs `docker-dev`, `docker-prod` and `docker-e2e`. See TEST_REPORT.md.
 - E2E covered Chromium only (desktop + Pixel-class mobile emulation); WebKit/Firefox not yet.
 - Real 120/144 Hz hardware was not available; refresh-rate behaviour is verified with simulated frame series.
 - Noto Sans TC is not bundled; CJK text uses system fonts in Phase 2A (numbers use bundled JetBrains Mono).
 - Hot reload inside Docker on macOS/Windows bind mounts may need polling; untested here.
-- `eslint-config-next` peer ranges lag ESLint 10 (see §1).
+- `eslint-config-next`'s bundled react/import/jsx-a11y plugins declare peers only up to ESLint 9 (see §1).
+- The idempotency ledger is bounded (1000 runs).

@@ -18,37 +18,41 @@ make it faster and, later, longer. _Not a medical vision test._
 - Race-safe answer deadlines (monotonic clock), single settlement per question.
 - Seeded question generation with quality rules R1–R5 (bounded, deterministic fallback).
 - Mobile number pad (no native keyboard), desktop shortcuts (1–4, digits, Backspace, Delete, Enter).
-- Local records in versioned LocalStorage with corruption / quota / unknown-version handling.
+- Local records (schema V2): recent runs, lifetime statistics and per-ruleset personal bests in one
+  versioned payload, V1 migration, validation, verified backups before any recovery.
 - Interruptions: exit, tab hidden, stage resize/rotation, route change, renderer errors.
 - Development-only Game Debug Panel (excluded from production bundles).
 
 ## Docker development (recommended — no Node.js or pnpm on the host)
 
 ```bash
-cp .env.example .env            # optional
-docker compose up --build       # → http://localhost:3000 (hot reload)
+cp .env.example .env            # optional; on Linux add your ids: printf 'UID=%s\nGID=%s\n' "$(id -u)" "$(id -g)" >> .env
+docker compose up --build -d app   # → http://localhost:3000 (hot reload)
+docker compose logs -f app         # first start runs pnpm install inside the container
 ```
 
-Source is bind-mounted; `node_modules`, `.next` and the pnpm store live in named volumes.
-The container runs as the non-root `node` user (uid 1000). On Linux with a different uid:
-`UID=$(id -u) GID=$(id -g) docker compose up --build`.
+Source is bind-mounted; `node_modules`, `.next` and the pnpm store live in named volumes (Docker only
+creates empty mount-point folders on the host). The container runs as a non-root user: uid/gid 1000 by
+default, or `UID`/`GID` from `.env`, so files it writes through the bind mount belong to you.
+If you change `UID`/`GID` later, recreate the volumes once: `docker compose down -v`.
 If file changes are not picked up (some Docker Desktop setups), set `WATCHPACK_POLLING=true` in `.env`.
 
-| Task                           | Command                                                                 |
-| ------------------------------ | ----------------------------------------------------------------------- |
-| Install                        | `docker compose run --rm app pnpm install --frozen-lockfile`            |
-| Dev server                     | `docker compose up`                                                     |
-| Lint                           | `docker compose run --rm app pnpm lint`                                 |
-| Typecheck                      | `docker compose run --rm app pnpm typecheck`                            |
-| Unit tests                     | `docker compose run --rm app pnpm test`                                 |
-| Question quality (21,000 sets) | `docker compose run --rm app pnpm test:quality`                         |
-| Production build               | `docker compose run --rm app pnpm build`                                |
-| Production image               | `docker compose --profile prod up --build prod` → http://localhost:3001 |
-| E2E (Playwright)               | `docker compose --profile e2e run --rm e2e`                             |
+| Task                           | Command (dev container running)                                            |
+| ------------------------------ | -------------------------------------------------------------------------- |
+| Lint                           | `docker compose exec app pnpm lint`                                        |
+| Typecheck                      | `docker compose exec app pnpm typecheck`                                   |
+| Unit tests                     | `docker compose exec app pnpm test`                                        |
+| Question quality (21,000 sets) | `docker compose exec app pnpm test:quality`                                |
+| Production build               | `docker compose exec app pnpm build` (can run next to the dev server)      |
+| Production image               | `docker compose --profile prod up --build -d prod` → http://localhost:3001 |
+| E2E (Playwright)               | `docker compose --profile e2e run --build --rm e2e`                        |
+| Stop / clean                   | `docker compose down` · `docker compose down -v` (also removes volumes)    |
 
-The E2E service uses the official `mcr.microsoft.com/playwright:v1.65.1-noble` image (browsers and
-system libraries included), builds the app with the test harness enabled and runs `pnpm test:e2e`.
-Reports go to `playwright-report/`.
+Without a running dev container use `docker compose run --rm app pnpm <script>` instead of `exec`.
+The E2E service is built from the Dockerfile `e2e` target (same Node.js 24 base, Chromium matching
+`@playwright/test`), builds the app with the test harness enabled and runs `pnpm test:e2e`; reports are
+written to `playwright-report/`. GitHub Actions runs all of these flows (`docker-dev`, `docker-prod`,
+`docker-e2e` jobs).
 
 ## Without Docker
 
@@ -75,7 +79,8 @@ tests/e2e/                  Playwright specs
 docs/                       GDD, GAME_BALANCE (GBS v0.1), TECHNICAL_SPEC, ROADMAP, TEST_REPORT
 ```
 
-Details: [docs/TECHNICAL_SPEC.md](docs/TECHNICAL_SPEC.md). Rules for AI agents: [CLAUDE.md](CLAUDE.md).
+Details: [docs/TECHNICAL_SPEC.md](docs/TECHNICAL_SPEC.md). Review fixes: [docs/PHASE_2A_REVIEW_FIXES.md](docs/PHASE_2A_REVIEW_FIXES.md).
+Rules for AI agents: [CLAUDE.md](CLAUDE.md).
 
 ## Debug panel & test harness
 
@@ -86,8 +91,9 @@ Details: [docs/TECHNICAL_SPEC.md](docs/TECHNICAL_SPEC.md). Rules for AI agents: 
 
 ## Known limitations
 
-- Docker images and the GitHub Actions workflow were authored but **not executed** in the environment
-  this phase was built in (no registry access). See [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
+- Docker could not run in the agent's environment (no registry access); Docker flows are verified in
+  GitHub Actions. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
+- Records V1 had already pruned (beyond 200) cannot be recovered by the V2 migration.
 - E2E runs on Chromium only so far; Safari/Firefox and real devices are pending (Phase 2D).
 - UI is functional, not the final design; Traditional Chinese text uses system CJK fonts.
 - All balance numbers are unvalidated initial values (GBS v0.1).
