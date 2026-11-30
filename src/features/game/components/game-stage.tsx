@@ -39,11 +39,12 @@ export function GameStage() {
     const layer = layerRef.current;
     if (!frame || !layer) return;
     const portrait = window.matchMedia('(orientation: portrait)');
+    const stage = commands.attachStage();
     const report = () => {
       const width = frame.clientWidth;
       if (!width) return;
       layer.style.transform = `scale(${width / STAGE_WIDTH})`;
-      commands.reportStage({
+      stage.report({
         width,
         height: frame.clientHeight,
         orientation: portrait.matches ? 'portrait' : 'landscape',
@@ -56,6 +57,7 @@ export function GameStage() {
     return () => {
       ro.disconnect();
       portrait.removeEventListener('change', report);
+      stage.detach();
     };
   }, [commands]);
 

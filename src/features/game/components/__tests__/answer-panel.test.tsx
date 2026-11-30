@@ -19,7 +19,7 @@ function setup(patch: Partial<GameSnapshot>) {
     inputKey: vi.fn(),
     submitInput: vi.fn(),
     exit: vi.fn(),
-    reportStage: vi.fn(),
+    attachStage: vi.fn(() => ({ report: vi.fn(), detach: vi.fn() })),
     now: () => 0,
     debugSettle: vi.fn(),
     debugContent: () => null,

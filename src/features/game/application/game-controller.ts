@@ -130,7 +130,10 @@ export class GameController {
   private input = '';
   private save: SaveStatus = { status: 'not-saved' };
   private motion: MotionDiagnostics | null = null;
-  private stage: StageObservation | null = null;
+  /** Latest observation of the currently mounted stage (null when none is mounted). */
+  private latestStage: StageObservation | null = null;
+  /** Size the current session started with; every later observation is compared with it. */
+  private stageBaseline: StageObservation | null = null;
   private sessionsStarted = 0;
 
   constructor(deps: ControllerDeps) {
@@ -179,7 +182,9 @@ export class GameController {
     this.input = '';
     this.save = { status: 'not-saved' };
     this.motion = null;
-    this.stage = null; // the new stage reports a fresh baseline
+    // Baseline = what the player currently sees. If no stage has reported yet (it mounts after the
+    // session), the first observation becomes the baseline. Never wait for another ResizeObserver call.
+    this.stageBaseline = this.latestStage;
     this.deps.getRenderer()?.clear();
     session.engine.startCountdown();
     this.publish();
@@ -239,22 +244,36 @@ export class GameController {
     this.publish();
   }
 
-  /** Stage size / orientation observations from the presentation layer. */
+  /**
+   * Stage size / orientation observations from the presentation layer.
+   * Each observation is compared with the SESSION BASELINE (not with the previous observation), so a
+   * series of small changes that adds up to an effective change is detected too.
+   */
   reportStage(observation: StageObservation): void {
-    const prev = this.stage;
-    this.stage = observation;
-    if (prev && this.hasActiveSession && isEffectiveStageChange(prev, observation)) {
-      this.interrupt(
-        observation.orientation !== prev.orientation ? 'orientation-change' : 'stage-resized',
-      );
+    this.latestStage = observation;
+    if (!this.hasActiveSession) return;
+    const base = this.stageBaseline;
+    if (!base) {
+      this.stageBaseline = observation;
+      return;
     }
+    if (isEffectiveStageChange(base, observation))
+      this.interrupt(
+        observation.orientation !== base.orientation ? 'orientation-change' : 'stage-resized',
+      );
+  }
+
+  /** The stage unmounted: its last observation must not be reused by a later session. */
+  stageDetached(): void {
+    this.latestStage = null;
   }
 
   /** Releases everything (route change / unmount). The controller can be started again later. */
   dispose(reason: InterruptionReason = 'unmount'): void {
     const had = this.session !== null;
     this.abandonCurrent(reason);
-    this.stage = null;
+    this.latestStage = null;
+    this.stageBaseline = null;
     if (had) this.publish();
   }
 

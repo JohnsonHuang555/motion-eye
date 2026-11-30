@@ -261,3 +261,137 @@ describe('GameController — flow', () => {
     expect(rig.snap().phase).toBe('ANSWERING');
   });
 });
+
+describe('GameController — stage observation lifecycle (P1-03)', () => {
+  const portrait = (width: number, height = (width * 3) / 5) => ({
+    width,
+    height,
+    orientation: 'portrait' as const,
+  });
+  const interrupted = (reason = 'stage-resized') => ({
+    phase: 'INTERRUPTED',
+    interruption: reason,
+  });
+
+  // Regression: start() used to drop the observation made before the session, so the first real
+  // resize only became the new baseline.
+  it('stage observed before the session → the first effective resize interrupts', () => {
+    const rig = createRig();
+    rig.controller.reportStage(portrait(390));
+    rig.start();
+    rig.controller.reportStage(portrait(300));
+    expect(rig.snap()).toMatchObject(interrupted());
+  });
+
+  it('session started before any observation → the first observation is the baseline', () => {
+    const rig = createRig();
+    rig.start();
+    rig.controller.reportStage(portrait(390));
+    expect(rig.snap().phase).toBe('COUNTDOWN');
+    rig.controller.reportStage(portrait(300));
+    expect(rig.snap()).toMatchObject(interrupted());
+  });
+
+  // Regression: comparing with the previous observation let small steps add up unnoticed.
+  it('many small resizes that add up to an effective change interrupt', () => {
+    const rig = createRig();
+    rig.controller.reportStage(portrait(400));
+    rig.start();
+    rig.controller.reportStage(portrait(390));
+    rig.controller.reportStage(portrait(380));
+    expect(rig.snap().phase).toBe('COUNTDOWN'); // 20 px ≤ tolerance
+    rig.controller.reportStage(portrait(370)); // 30 px from the baseline
+    expect(rig.snap()).toMatchObject(interrupted());
+  });
+
+  it('unchanged stage, jitter and address-bar height changes never interrupt', () => {
+    const rig = createRig();
+    rig.controller.reportStage(portrait(390));
+    rig.start();
+    for (const o of [
+      portrait(390),
+      portrait(392),
+      portrait(388),
+      portrait(390, 260),
+      portrait(395, 200),
+    ])
+      rig.controller.reportStage(o);
+    expect(rig.snap().phase).toBe('COUNTDOWN');
+  });
+
+  it('orientation change interrupts', () => {
+    const rig = createRig();
+    rig.controller.reportStage(portrait(390));
+    rig.start();
+    rig.controller.reportStage({ width: 390, height: 234, orientation: 'landscape' });
+    expect(rig.snap()).toMatchObject(interrupted('orientation-change'));
+  });
+
+  it('retry keeps a valid baseline: the first effective resize of the new run interrupts', async () => {
+    const rig = createRig();
+    rig.controller.reportStage(portrait(390));
+    rig.start({ startLives: 1 });
+    await answerCurrent(rig, false);
+    rig.clock.advance(FEEDBACK_MS);
+    expect(rig.snap().phase).toBe('GAME_OVER');
+    rig.start(); // retry — no new ResizeObserver callback
+    rig.controller.reportStage(portrait(390));
+    expect(rig.snap().phase).toBe('COUNTDOWN');
+    rig.controller.reportStage(portrait(300));
+    expect(rig.snap()).toMatchObject(interrupted());
+    rig.start(); // retry after an interruption: baseline is the latest size (300)
+    rig.controller.reportStage(portrait(300));
+    expect(rig.snap().phase).toBe('COUNTDOWN');
+    rig.controller.reportStage(portrait(390));
+    expect(rig.snap()).toMatchObject(interrupted());
+  });
+
+  it('a detached stage’s last size is not reused as the next baseline', () => {
+    const rig = createRig();
+    rig.controller.reportStage(portrait(390));
+    rig.controller.stageDetached();
+    rig.start();
+    rig.controller.reportStage(portrait(600)); // new stage mount: becomes the baseline
+    expect(rig.snap().phase).toBe('COUNTDOWN');
+    rig.controller.reportStage(portrait(500));
+    expect(rig.snap()).toMatchObject(interrupted());
+  });
+
+  it('resize after the final answer keeps the completed, saved result', async () => {
+    const rig = createRig();
+    rig.controller.reportStage(portrait(390));
+    rig.start({ startLives: 1 });
+    await answerCurrent(rig, false);
+    rig.controller.reportStage(portrait(844));
+    rig.controller.reportStage({ width: 844, height: 506, orientation: 'landscape' });
+    expect(rig.snap()).toMatchObject({
+      phase: 'GAME_OVER',
+      interruption: null,
+      save: { status: 'saved' },
+    });
+    expect(rig.repository.lifetimeStats().value.totalGames).toBe(1);
+  });
+
+  it('interrupted and debug runs never change lifetime statistics', async () => {
+    const rig = createRig();
+    rig.controller.reportStage(portrait(390));
+    rig.start();
+    await rig.untilAsync((s) => s.phase === 'PLAYING');
+    rig.controller.reportStage(portrait(300));
+    expect(rig.snap().phase).toBe('INTERRUPTED');
+    rig.start({ isDebug: true, startLives: 1 });
+    await answerCurrent(rig, false);
+    expect(rig.repository.lifetimeStats().value.totalGames).toBe(0);
+    expect(rig.repository.list().value).toHaveLength(0);
+  });
+
+  it('after dispose (route change) no stale observation or baseline survives', () => {
+    const rig = createRig();
+    rig.controller.reportStage(portrait(390));
+    rig.start();
+    rig.controller.dispose('route-change');
+    rig.start();
+    rig.controller.reportStage(portrait(700)); // fresh baseline
+    expect(rig.snap().phase).toBe('COUNTDOWN');
+  });
+});

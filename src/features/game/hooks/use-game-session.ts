@@ -24,10 +24,19 @@ export interface GameCommands {
   inputKey(key: InputKey): void;
   submitInput(): void;
   exit(): void;
-  reportStage(o: StageObservation): void;
+  /**
+   * Registers a mounted stage. Only the most recently attached stage may report; a detached (or
+   * superseded) stage's callbacks are ignored, and its last size is never reused.
+   */
+  attachStage(): StageHandle;
   now(): number;
   debugSettle(kind: 'correct' | 'wrong' | 'timeout'): void;
   debugContent(): string | null;
+}
+
+export interface StageHandle {
+  report(o: StageObservation): void;
+  detach(): void;
 }
 
 export interface GameSessionHandle {
@@ -43,6 +52,9 @@ export function useGameSession(initialOptions: StartOptions): GameSessionHandle 
   const rendererRef = useRef<Renderer | null>(null);
   const optionsRef = useRef(initialOptions);
   const lastOptionsRef = useRef<StartOptions>(initialOptions);
+  /** Stage mount identity + its latest observation (the stage may mount before the controller). */
+  const stageRef = useRef<{ mount: number; latest: StageObservation | null } | null>(null);
+  const stageSeqRef = useRef(0);
 
   useEffect(() => {
     const clock = createBrowserClock();
@@ -54,6 +66,9 @@ export function useGameSession(initialOptions: StartOptions): GameSessionHandle 
       createSeed: randomUint32,
     });
     controllerRef.current = controller;
+    // Child effects (the stage) run before this one: hand over an observation made in the meantime.
+    const pending = stageRef.current?.latest;
+    if (pending) controller.reportStage(pending);
     const unsubscribe = controller.subscribe((s) => store.getState().setSnapshot(s));
     const startTimer = window.setTimeout(() => controller.start(optionsRef.current), 0);
 
@@ -85,7 +100,24 @@ export function useGameSession(initialOptions: StartOptions): GameSessionHandle 
       inputKey: (k) => controllerRef.current?.inputKey(k),
       submitInput: () => controllerRef.current?.submitInput(),
       exit: () => controllerRef.current?.exit(),
-      reportStage: (o) => controllerRef.current?.reportStage(o),
+      attachStage: () => {
+        const mount = ++stageSeqRef.current;
+        stageRef.current = { mount, latest: null };
+        controllerRef.current?.stageDetached(); // a previous stage's size is stale now
+        return {
+          report: (o) => {
+            const current = stageRef.current;
+            if (current?.mount !== mount) return; // superseded stage
+            current.latest = o;
+            controllerRef.current?.reportStage(o);
+          },
+          detach: () => {
+            if (stageRef.current?.mount !== mount) return;
+            stageRef.current = null;
+            controllerRef.current?.stageDetached();
+          },
+        };
+      },
       now: () => performance.now(),
       debugSettle: (k) => {
         controllerRef.current?.debugSettle(k);
