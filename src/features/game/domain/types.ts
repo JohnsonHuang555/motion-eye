@@ -239,8 +239,40 @@ export interface GameResult {
   readonly completedAt: EpochMs;
 }
 
-/** What is persisted per finished, non-debug run. */
-export type GameRecord = GameResult;
+/**
+ * What is persisted per finished, non-debug run. Same fields as {@link GameResult}, but the ruleset is
+ * an open string: records produced by older/newer rulesets stay valid data (P1-02).
+ */
+export type GameRecord = Omit<GameResult, 'rulesetVersion'> & { readonly rulesetVersion: string };
+
+/** Career totals across every recorded run of every ruleset. Never derived from the recent list. */
+export interface LifetimeStats {
+  readonly totalGames: number;
+  readonly totalCorrect: number;
+  readonly totalWrong: number;
+  readonly totalTimeout: number;
+  readonly totalAnswered: number;
+  readonly totalPlaytimeMs: number;
+  /** Highest score of any ruleset — not comparable across rulesets; UI shows {@link RulesetBest}. */
+  readonly bestScore: number;
+  readonly highestPassedLevel: number;
+  readonly maxCombo: number;
+  readonly fastestSuccessfulBaseDurationMs: number | null;
+  readonly firstCompletedAt: EpochMs | null;
+  readonly lastCompletedAt: EpochMs | null;
+}
+
+/** Personal-best summary of one ruleset version. */
+export interface RulesetBest {
+  readonly rulesetVersion: string;
+  readonly games: number;
+  readonly bestScore: number;
+  readonly bestScoreSessionId: SessionId;
+  readonly bestScoreAt: EpochMs;
+  readonly highestPassedLevel: number;
+  readonly maxCombo: number;
+  readonly fastestSuccessfulBaseDurationMs: number | null;
+}
 
 export type SaveOutcome =
   | { readonly status: 'saved' }
@@ -249,7 +281,13 @@ export type SaveOutcome =
   | { readonly status: 'failed'; readonly error: StorageErrorKind };
 
 export type StorageErrorKind =
-  'unavailable' | 'quota-exceeded' | 'corrupted' | 'unknown-version' | 'invalid-record' | 'unknown';
+  | 'unavailable'
+  | 'quota-exceeded'
+  | 'corrupted'
+  | 'backup-failed'
+  | 'unknown-version'
+  | 'invalid-record'
+  | 'unknown';
 
 export type LoadOutcome<T> =
   | { readonly status: 'ok'; readonly value: T }
@@ -257,8 +295,12 @@ export type LoadOutcome<T> =
 
 export interface RecordRepository {
   save(record: GameRecord): SaveOutcome;
+  /** Recent records, newest first (bounded). */
   list(): LoadOutcome<readonly GameRecord[]>;
-  bestScore(): LoadOutcome<number>;
+  lifetimeStats(): LoadOutcome<LifetimeStats>;
+  /** Personal best of one ruleset; `null` when that ruleset has no record yet. */
+  personalBest(rulesetVersion: string): LoadOutcome<RulesetBest | null>;
+  rulesetBests(): LoadOutcome<readonly RulesetBest[]>;
 }
 
 // —— Rendering ————————————————————————————————————————————————————————————

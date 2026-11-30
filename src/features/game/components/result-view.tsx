@@ -12,7 +12,8 @@ const SAVE_TEXT: Record<string, string> = {
 const SAVE_ERROR: Record<string, string> = {
   unavailable: '瀏覽器不允許本機儲存',
   'quota-exceeded': '本機儲存空間已滿',
-  corrupted: '既有紀錄損毀，已備份後重建',
+  corrupted: '既有紀錄損毀',
+  'backup-failed': '既有紀錄損毀且無法備份，為保護原始資料未寫入',
   'unknown-version': '偵測到較新版本的紀錄格式，為避免覆蓋未保存',
   'invalid-record': '成績資料不合法',
   unknown: '未知錯誤',

@@ -88,7 +88,7 @@ test('10 exit and re-enter starts a fresh run', async ({ page }) => {
   await expect(page.getByTestId('interrupted')).toHaveAttribute('data-reason', 'user-exit');
   await page.getByRole('link', { name: '返回首頁' }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByTestId('best-score-value')).toHaveText('—'); // interrupted run is not recorded
+  await expect(page.getByTestId('best-score-value')).toHaveText('尚無紀錄'); // interrupted run is not recorded
   await page.getByTestId('start').click();
   await expect(page.getByTestId('countdown')).toHaveText('3');
   await expect(page.getByTestId('score')).toHaveText('0');
@@ -104,7 +104,7 @@ test('11 route change mid-run cleans up (no stray timers, no errors)', async ({ 
   await page.waitForTimeout(6000); // old timers would have fired by now
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId('start')).toBeVisible();
-  await expect(page.getByTestId('best-score-value')).toHaveText('—');
+  await expect(page.getByTestId('best-score-value')).toHaveText('尚無紀錄');
   await page.getByTestId('start').click();
   await expect(page.getByTestId('countdown')).toHaveText('3');
   expect(errors).toEqual([]);

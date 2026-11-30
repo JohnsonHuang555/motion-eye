@@ -12,6 +12,7 @@ import type { InputKey } from '../domain/answer-validator';
 import type { Renderer } from '../domain/types';
 import { createBrowserClock } from '../infrastructure/clock/browser-clock';
 import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
+import { APP_VERSION } from '@/config/app';
 import { createGameStore } from '../stores/game-store';
 import type { GameStore } from '../stores/game-store';
 import type { StageObservation } from '../application/stage-policy';
@@ -47,7 +48,7 @@ export function useGameSession(initialOptions: StartOptions): GameSessionHandle 
     const clock = createBrowserClock();
     const controller = new GameController({
       clock,
-      repository: createLocalStorageRepository(),
+      repository: createLocalStorageRepository({ appVersion: APP_VERSION }),
       getRenderer: () => rendererRef.current,
       createSessionId,
       createSeed: randomUint32,
