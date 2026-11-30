@@ -19,7 +19,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:quality": "vitest run src/features/game/domain/__tests__/question-generator.quality.test.ts",
+    "test:quality": "vitest run src/features/game/domain/__tests__/question-generator.quality.test.ts --silent=false",
     "test:e2e": "playwright test",
     "verify": "pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
