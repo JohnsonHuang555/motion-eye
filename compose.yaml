@@ -1,0 +1,67 @@
+# Motion Eye — Docker development environment (no Node.js or pnpm needed on the host).
+#
+#   docker compose up --build                         # dev server → http://localhost:3000
+#   docker compose run --rm app pnpm lint             # lint / typecheck / test / build (see README)
+#   docker compose --profile prod up --build prod     # production image → http://localhost:3001
+#   docker compose --profile e2e run --rm e2e         # Playwright E2E in the official browser image
+name: motion-eye
+
+services:
+  app:
+    build:
+      context: .
+      target: dev
+    image: motion-eye:dev
+    ports:
+      - '${APP_PORT:-3000}:3000'
+    environment:
+      WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
+      NEXT_TELEMETRY_DISABLED: '1'
+    volumes:
+      - .:/app # source code (hot reload)
+      - node_modules:/app/node_modules # dependencies stay inside Docker
+      - next_cache:/app/.next
+      - pnpm_store:/pnpm/store
+    # The image runs as the non-root `node` user (uid 1000). On Linux hosts whose user is not
+    # uid 1000, run with: UID=$(id -u) GID=$(id -g) docker compose up  (see README).
+    user: '${UID:-1000}:${GID:-1000}'
+    init: true
+
+  prod:
+    profiles: ['prod']
+    build:
+      context: .
+      target: prod
+    image: motion-eye:prod
+    ports:
+      - '${PROD_PORT:-3001}:3000'
+    init: true
+
+  e2e:
+    profiles: ['e2e']
+    # Official Playwright image: browsers + system libraries preinstalled (version matches @playwright/test).
+    image: mcr.microsoft.com/playwright:v1.65.1-noble
+    working_dir: /app
+    environment:
+      CI: '1'
+      HOME: /tmp
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+      COREPACK_HOME: /tmp/corepack
+      npm_config_store_dir: /pnpm/store
+    volumes:
+      - .:/app
+      - e2e_node_modules:/app/node_modules # separate volume: different base image
+      - pnpm_store:/pnpm/store
+    user: '${UID:-1000}:${GID:-1000}'
+    ipc: host
+    init: true
+    command: >
+      sh -c "mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin &&
+             export PATH=/tmp/bin:$$PATH &&
+             pnpm install --frozen-lockfile && pnpm test:e2e"
+
+volumes:
+  node_modules:
+  e2e_node_modules:
+  next_cache:
+  pnpm_store:
