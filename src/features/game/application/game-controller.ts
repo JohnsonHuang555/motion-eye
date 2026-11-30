@@ -1,0 +1,488 @@
+/**
+ * GameController — coordinates sessions, timers, the renderer and storage, and publishes an
+ * immutable snapshot for the UI. It holds NO game rules: every rule decision is the engine's.
+ *
+ * Lifecycle handled here: start · restart · user exit · interruption (visibility, stage resize,
+ * orientation, route change, unmount, renderer error) · completion (save once) · presentation.
+ */
+import { applyInputKey, validateAnswer } from '../domain/answer-validator';
+import {
+  COUNTDOWN_STEP_MS,
+  FEEDBACK_MS,
+  MODE_SWITCH_NOTICE_MS,
+  READY_MAX_MS,
+  READY_MIN_MS,
+  START_LEVEL,
+  START_LIVES,
+} from '../domain/difficulty';
+import { planMotion } from '../domain/motion';
+import type {
+  AnswerResult,
+  Clock,
+  GameConfig,
+  GamePhaseName,
+  GameResult,
+  GameStatistics,
+  InterruptionReason,
+  PlaybackDiagnostics,
+  Question,
+  RecordRepository,
+  Renderer,
+  SaveOutcome,
+  SessionId,
+} from '../domain/types';
+import type { InputKey } from '../domain/answer-validator';
+import { GameSession } from './game-session';
+import { isEffectiveStageChange } from './stage-policy';
+import type { StageObservation } from './stage-policy';
+
+export interface StartOptions {
+  readonly seed?: number;
+  readonly startLevel?: number;
+  readonly startLives?: number;
+  readonly isDebug?: boolean;
+  readonly forcedContents?: readonly string[];
+}
+
+export interface ControllerDeps {
+  readonly clock: Clock;
+  readonly repository: RecordRepository;
+  /** Looked up lazily when a target must be drawn (the stage may mount after the controller). */
+  readonly getRenderer: () => Renderer | null;
+  readonly createSessionId: () => SessionId;
+  readonly createSeed: () => number;
+}
+
+/** What the UI may know about the current question. The answer itself is never included. */
+export interface QuestionView {
+  readonly id: string;
+  readonly index: number;
+  readonly level: number;
+  readonly answerMode: Question['answerMode'];
+  readonly digits: number;
+  readonly options: readonly string[] | null;
+  readonly baseDurationMs: number;
+  readonly answerTimeMs: number;
+}
+
+export interface MotionDiagnostics extends Partial<PlaybackDiagnostics> {
+  readonly baseDurationMs: number;
+  readonly plannedTravelMs: number;
+  readonly actualTravelMs: number | null;
+}
+
+export type SaveStatus =
+  { readonly status: 'not-saved' } | { readonly status: 'pending' } | SaveOutcome;
+
+export interface GameSnapshot {
+  readonly sessionId: SessionId | null;
+  readonly isDebug: boolean;
+  readonly seed: number | null;
+  readonly phase: GamePhaseName | 'NONE';
+  readonly countdown: number | null;
+  readonly question: QuestionView | null;
+  readonly modeSwitchNotice: boolean;
+  readonly answerWindow: { readonly openedAt: number; readonly deadline: number } | null;
+  readonly input: string;
+  readonly canSubmitInput: boolean;
+  readonly feedback: AnswerResult | null;
+  readonly stats: GameStatistics | null;
+  readonly result: GameResult | null;
+  readonly save: SaveStatus;
+  readonly interruption: InterruptionReason | null;
+  readonly motion: MotionDiagnostics | null;
+}
+
+export const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze<GameSnapshot>({
+  sessionId: null,
+  isDebug: false,
+  seed: null,
+  phase: 'NONE',
+  countdown: null,
+  question: null,
+  modeSwitchNotice: false,
+  answerWindow: null,
+  input: '',
+  canSubmitInput: false,
+  feedback: null,
+  stats: null,
+  result: null,
+  save: { status: 'not-saved' },
+  interruption: null,
+  motion: null,
+});
+
+type Listener = (snapshot: GameSnapshot) => void;
+
+const ACTIVE_PHASES: ReadonlySet<GamePhaseName> = new Set([
+  'COUNTDOWN',
+  'READY',
+  'PLAYING',
+  'ANSWERING',
+  'FEEDBACK',
+]);
+
+export class GameController {
+  private readonly deps: ControllerDeps;
+  private session: GameSession | null = null;
+  private snapshot: GameSnapshot = EMPTY_SNAPSHOT;
+  private readonly listeners = new Set<Listener>();
+  private input = '';
+  private save: SaveStatus = { status: 'not-saved' };
+  private motion: MotionDiagnostics | null = null;
+  /** Latest observation of the currently mounted stage (null when none is mounted). */
+  private latestStage: StageObservation | null = null;
+  /** Size the current session started with; every later observation is compared with it. */
+  private stageBaseline: StageObservation | null = null;
+  private sessionsStarted = 0;
+
+  constructor(deps: ControllerDeps) {
+    this.deps = deps;
+  }
+
+  // —— Observation ——————————————————————————————————————————————————————
+
+  getSnapshot = (): GameSnapshot => this.snapshot;
+
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    listener(this.snapshot);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** Number of sessions created (diagnostics / Strict Mode tests). */
+  get sessionCount(): number {
+    return this.sessionsStarted;
+  }
+
+  get hasActiveSession(): boolean {
+    const name = this.session?.engine.phase.name;
+    return name !== undefined && ACTIVE_PHASES.has(name);
+  }
+
+  // —— Commands ———————————————————————————————————————————————————————————
+
+  /** Creates a brand-new session (any previous one is abandoned and cleaned up first). */
+  start(options: StartOptions = {}): SessionId {
+    this.abandonCurrent('user-exit');
+    const config: GameConfig = {
+      mode: 'classic',
+      contentType: 'number',
+      seed: options.seed ?? this.deps.createSeed(),
+      startLevel: options.startLevel ?? START_LEVEL,
+      startLives: options.startLives ?? START_LIVES,
+      isDebug: options.isDebug ?? false,
+      ...(options.forcedContents ? { forcedContents: options.forcedContents } : {}),
+    };
+    const session = new GameSession(this.deps.createSessionId(), config, this.deps.clock);
+    this.session = session;
+    this.sessionsStarted += 1;
+    this.input = '';
+    this.save = { status: 'not-saved' };
+    this.motion = null;
+    // Baseline = what the player currently sees. If no stage has reported yet (it mounts after the
+    // session), the first observation becomes the baseline. Never wait for another ResizeObserver call.
+    this.stageBaseline = this.latestStage;
+    const renderer = this.deps.getRenderer();
+    renderer?.clear();
+    renderer?.beginSession(); // per-session font decision starts during the countdown
+    session.engine.startCountdown();
+    this.publish();
+    this.scheduleCountdown(session);
+    return session.id;
+  }
+
+  submitChoice(value: string): void {
+    const session = this.session;
+    const phase = session?.engine.phase;
+    if (!session || phase?.name !== 'ANSWERING') return;
+    const r = session.engine.submit({ questionId: phase.question.id, value });
+    if (r.ok) this.onSettled(session, r.value);
+  }
+
+  inputKey(key: InputKey): void {
+    const phase = this.session?.engine.phase;
+    if (phase?.name !== 'ANSWERING' || phase.question.answerMode !== 'input') return;
+    const next = applyInputKey(this.input, key, phase.question.digits);
+    if (next === this.input) return;
+    this.input = next;
+    this.publish();
+  }
+
+  /** Enter key and the confirm button both land here — one validation path. */
+  submitInput(): void {
+    const session = this.session;
+    const phase = session?.engine.phase;
+    if (!session || phase?.name !== 'ANSWERING' || phase.question.answerMode !== 'input') return;
+    if (!validateAnswer(phase.question, this.input).valid) return;
+    const r = session.engine.submit({ questionId: phase.question.id, value: this.input });
+    if (r.ok) this.onSettled(session, r.value);
+  }
+
+  /** Player leaves the run. */
+  exit(): void {
+    this.interrupt('user-exit');
+  }
+
+  /**
+   * Stops an unfinished run. A run that is already completed (final answer settled) is
+   * presented instead — its saved result is never lost or downgraded to "interrupted".
+   */
+  interrupt(reason: InterruptionReason): void {
+    const session = this.session;
+    if (!session) return;
+    const engine = session.engine;
+    if (engine.isCompleted) {
+      this.present(session);
+      return;
+    }
+    if (!ACTIVE_PHASES.has(engine.phase.name) && engine.phase.name !== 'IDLE') return;
+    engine.interrupt(reason);
+    session.dispose();
+    this.deps.getRenderer()?.clear();
+    this.input = '';
+    this.publish();
+  }
+
+  /**
+   * Stage size / orientation observations from the presentation layer.
+   * Each observation is compared with the SESSION BASELINE (not with the previous observation), so a
+   * series of small changes that adds up to an effective change is detected too.
+   */
+  reportStage(observation: StageObservation): void {
+    this.latestStage = observation;
+    if (!this.hasActiveSession) return;
+    const base = this.stageBaseline;
+    if (!base) {
+      this.stageBaseline = observation;
+      return;
+    }
+    if (isEffectiveStageChange(base, observation))
+      this.interrupt(
+        observation.orientation !== base.orientation ? 'orientation-change' : 'stage-resized',
+      );
+  }
+
+  /** The stage unmounted: its last observation must not be reused by a later session. */
+  stageDetached(): void {
+    this.latestStage = null;
+  }
+
+  /** Releases everything (route change / unmount). The controller can be started again later. */
+  dispose(reason: InterruptionReason = 'unmount'): void {
+    const had = this.session !== null;
+    this.abandonCurrent(reason);
+    this.latestStage = null;
+    this.stageBaseline = null;
+    if (had) this.publish();
+  }
+
+  // —— Debug (debug sessions only) ————————————————————————————————————————
+
+  /** Debug sessions only: the content of the current question, for the debug panel. */
+  debugContent(): string | null {
+    const s = this.session;
+    if (!s?.engine.config.isDebug) return null;
+    const p = s.engine.phase;
+    return 'question' in p ? p.question.content : null;
+  }
+
+  debugSettle(kind: 'correct' | 'wrong' | 'timeout'): boolean {
+    const session = this.session;
+    if (!session?.engine.config.isDebug) return false;
+    const p = session.engine.phase;
+    if (p.name !== 'ANSWERING') return false;
+    const q = p.question;
+    let r;
+    if (kind === 'timeout') r = session.engine.debugForceTimeout(q.id);
+    else {
+      const wrong =
+        q.answerMode === 'choice'
+          ? (q.options.find((o) => o !== q.content) ?? q.content)
+          : (q.content[0] === '9' ? '0' : '9') + q.content.slice(1);
+      r = session.engine.submit({
+        questionId: q.id,
+        value: kind === 'correct' ? q.content : wrong,
+      });
+    }
+    if (r.ok) this.onSettled(session, r.value);
+    return r.ok;
+  }
+
+  // —— Flow ———————————————————————————————————————————————————————————————
+
+  private scheduleCountdown(session: GameSession): void {
+    session.schedule(COUNTDOWN_STEP_MS, () => {
+      const r = session.engine.tickCountdown();
+      if (!r.ok) return;
+      this.publish();
+      if (r.value.name === 'COUNTDOWN') this.scheduleCountdown(session);
+      else if (r.value.name === 'READY') this.enterReady(session);
+    });
+  }
+
+  private enterReady(session: GameSession): void {
+    const phase = session.engine.phase;
+    if (phase.name !== 'READY') return;
+    const question = phase.question;
+    this.input = '';
+    this.publish();
+    const delay =
+      (phase.modeSwitchNotice ? MODE_SWITCH_NOTICE_MS : 0) +
+      session.timingRandom.int(READY_MIN_MS, READY_MAX_MS);
+    const renderer = this.deps.getRenderer();
+    if (!renderer) {
+      this.interrupt('renderer-error');
+      return;
+    }
+    // Measure during READY (fonts + layout), so motion starts with a stable width.
+    const prepared = renderer.prepare(question.content);
+    prepared.catch(() => undefined); // handled below; avoids an unhandled-rejection warning while waiting
+    session.schedule(delay, () => {
+      prepared
+        .then((size) => {
+          if (session.disposed || this.session !== session) return;
+          if (!session.engine.beginPlaying(question.id).ok) return;
+          const plan = planMotion(question.motion, size);
+          this.motion = {
+            baseDurationMs: question.motion.baseDurationMs,
+            plannedTravelMs: plan.travelDurationMs,
+            actualTravelMs: null,
+          };
+          this.publish();
+          const playback = renderer.play(plan);
+          session.setPlayback(playback);
+          return playback.done.then((outcome) => {
+            if (session.disposed || this.session !== session) return;
+            session.setPlayback(null);
+            if (outcome.status === 'cancelled') return;
+            if (outcome.status === 'error') {
+              this.interrupt('renderer-error');
+              return;
+            }
+            this.motion = {
+              baseDurationMs: question.motion.baseDurationMs,
+              plannedTravelMs: plan.travelDurationMs,
+              actualTravelMs: outcome.actualTravelMs,
+              ...outcome.diagnostics,
+            };
+            const opened = session.engine.openAnswer(question.id, outcome.actualTravelMs);
+            if (!opened.ok) return;
+            this.publish();
+            this.scheduleDeadline(session, question.id, opened.value.deadline);
+          });
+        })
+        .catch(() => {
+          if (!session.disposed && this.session === session) this.interrupt('renderer-error');
+        });
+    });
+  }
+
+  /** Fires at the deadline; if a timer fires early, the engine refuses and we re-arm for the remainder. */
+  private scheduleDeadline(session: GameSession, questionId: string, deadline: number): void {
+    const remaining = Math.max(0, deadline - this.deps.clock.now());
+    session.schedule(remaining, () => {
+      const r = session.engine.timeout(questionId);
+      if (r.ok) this.onSettled(session, r.value);
+      else if (r.reason === 'deadline-not-reached')
+        this.scheduleDeadline(session, questionId, deadline);
+    });
+  }
+
+  private onSettled(session: GameSession, answer: AnswerResult): void {
+    this.input = '';
+    if (answer.final) this.commit(session); // completion is locked & saved before any feedback is shown
+    this.publish();
+    session.schedule(FEEDBACK_MS, () => {
+      const r = session.engine.advance(answer.questionId);
+      if (!r.ok) return;
+      if (r.value.name === 'READY') this.enterReady(session);
+      else if (r.value.name === 'COMPLETED') this.present(session);
+    });
+  }
+
+  /** Game completed: persist exactly once (idempotent; debug sessions are never stored). */
+  private commit(session: GameSession): void {
+    if (session.committed) return;
+    const result = session.engine.result;
+    if (!result) return;
+    session.committed = true;
+    this.save = result.isDebug ? { status: 'skipped-debug' } : this.deps.repository.save(result);
+  }
+
+  /** Result presentation: FEEDBACK(final) / COMPLETED → GAME_OVER. */
+  private present(session: GameSession): void {
+    this.commit(session);
+    const engine = session.engine;
+    const p = engine.phase;
+    if (p.name === 'FEEDBACK') engine.advance(p.question.id);
+    engine.markPresented();
+    session.dispose();
+    this.deps.getRenderer()?.clear();
+    this.publish();
+  }
+
+  private abandonCurrent(reason: InterruptionReason): void {
+    const session = this.session;
+    if (!session) return;
+    if (session.engine.isCompleted) this.present(session);
+    else if (ACTIVE_PHASES.has(session.engine.phase.name) || session.engine.phase.name === 'IDLE')
+      session.engine.interrupt(reason);
+    session.dispose();
+    this.deps.getRenderer()?.clear();
+  }
+
+  // —— Snapshot ———————————————————————————————————————————————————————————
+
+  private publish(): void {
+    this.snapshot = this.buildSnapshot();
+    for (const l of [...this.listeners]) l(this.snapshot);
+  }
+
+  private buildSnapshot(): GameSnapshot {
+    const session = this.session;
+    if (!session) return EMPTY_SNAPSHOT;
+    const engine = session.engine;
+    const p = engine.phase;
+    const q = 'question' in p ? p.question : null;
+    const answering = p.name === 'ANSWERING' ? p : null;
+    return Object.freeze({
+      sessionId: session.id,
+      isDebug: engine.config.isDebug,
+      seed: engine.config.seed,
+      phase: p.name,
+      countdown: p.name === 'COUNTDOWN' ? p.remaining : null,
+      question: q ? toView(q) : null,
+      modeSwitchNotice: p.name === 'READY' && p.modeSwitchNotice,
+      answerWindow: answering
+        ? { openedAt: answering.openedAt, deadline: answering.deadline }
+        : null,
+      input: this.input,
+      canSubmitInput:
+        answering !== null &&
+        answering.question.answerMode === 'input' &&
+        validateAnswer(answering.question, this.input).valid,
+      feedback: p.name === 'FEEDBACK' ? p.answer : null,
+      stats: engine.statistics,
+      result: p.name === 'COMPLETED' || p.name === 'GAME_OVER' ? p.result : null,
+      save: this.save,
+      interruption: p.name === 'INTERRUPTED' ? p.reason : null,
+      motion: this.motion,
+    });
+  }
+}
+
+function toView(q: Question): QuestionView {
+  return {
+    id: q.id,
+    index: q.index,
+    level: q.level,
+    answerMode: q.answerMode,
+    digits: q.digits,
+    options: q.answerMode === 'choice' ? q.options : null,
+    baseDurationMs: q.motion.baseDurationMs,
+    answerTimeMs: q.answerTimeMs,
+  };
+}

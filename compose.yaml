@@ -1,0 +1,68 @@
+# Motion Eye — Docker development environment (no Node.js or pnpm needed on the host).
+#
+#   docker compose up --build -d app                  # dev server → http://localhost:3000
+#   docker compose exec app pnpm lint                 # lint / typecheck / test / build (see README)
+#   docker compose --profile prod up --build -d prod  # production image → http://localhost:3001
+#   docker compose --profile e2e run --rm e2e         # Playwright E2E (Node 24 + Chromium image)
+#
+# The host only needs Docker. node_modules, .next and the pnpm store live in named volumes; Docker
+# creates empty mount-point directories for them in the project folder (no packages on the host).
+name: motion-eye
+
+services:
+  app:
+    build:
+      context: .
+      target: dev
+    image: motion-eye:dev
+    ports:
+      - '${APP_PORT:-3000}:3000'
+    environment:
+      WATCHPACK_POLLING: ${WATCHPACK_POLLING:-false}
+      NEXT_TELEMETRY_DISABLED: '1'
+      HOME: /tmp
+    volumes:
+      - .:/app # source code (hot reload)
+      - node_modules:/app/node_modules # dependencies stay inside Docker
+      - next_cache:/app/.next
+      - pnpm_store:/pnpm/store
+    # Non-root. Defaults to uid/gid 1000 (`node`); on Linux hosts with another uid put UID/GID in
+    # .env (see README) so files written through the bind mount belong to you. The named volumes are
+    # writable for any uid.
+    user: '${UID:-1000}:${GID:-1000}'
+    init: true
+
+  prod:
+    profiles: ['prod']
+    build:
+      context: .
+      target: prod
+    image: motion-eye:prod
+    ports:
+      - '${PROD_PORT:-3001}:3000'
+    init: true
+
+  e2e:
+    profiles: ['e2e']
+    # Dockerfile target `e2e`: Node.js 24 + pnpm (corepack) + the Chromium build matching
+    # @playwright/test, with its system libraries.
+    build:
+      context: .
+      target: e2e
+    image: motion-eye:e2e
+    working_dir: /app
+    volumes:
+      - .:/app # source; reports (playwright-report/, test-results/) are written back here
+      - e2e_node_modules:/app/node_modules
+      - e2e_next:/app/.next # the E2E production build stays out of the host folder
+      - pnpm_store:/pnpm/store
+    user: '${UID:-1000}:${GID:-1000}'
+    ipc: host
+    init: true
+
+volumes:
+  node_modules:
+  e2e_node_modules:
+  e2e_next:
+  next_cache:
+  pnpm_store:

@@ -1,0 +1,281 @@
+# Technical Specification — Phase 2A
+
+## 1. Stack
+
+| Concern                | Choice                                                                         | Version                                      |
+| ---------------------- | ------------------------------------------------------------------------------ | -------------------------------------------- |
+| Runtime                | Node.js LTS                                                                    | 24 (`.nvmrc`; `engines` allows ≥ 22.12 < 25) |
+| Package manager        | pnpm via corepack                                                              | 10.34.9 (`packageManager`)                   |
+| Framework              | Next.js App Router, React                                                      | 16.4.6, 19.3.1                               |
+| Language               | TypeScript strict (+ `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`) | 6.0.3                                        |
+| Styling                | Tailwind CSS v4                                                                | 4.3.5                                        |
+| UI state               | Zustand (vanilla store)                                                        | 5.1.0                                        |
+| Unit / component tests | Vitest + React Testing Library + jsdom                                         | 5.1.2 / 16.3.3 / 31                          |
+| E2E                    | Playwright                                                                     | 1.65.1                                       |
+| Lint / format          | ESLint 10 (flat config, eslint-config-next 16) + Prettier 3                    | 10.16.0 / 3.10.1                             |
+
+Version notes:
+
+- **TypeScript 6.0** (not 7.0): `typescript-eslint` supports `<6.1`; TS 7 would break linting.
+- **ESLint 10** (review P2-04): `eslint-config-next` officially supports ESLint 10 since 16.4.0 (Next.js
+  docs, `03-api-reference/05-config/03-eslint.md`), while every `eslint@9` release is marked deprecated
+  on npm ("no longer supported"). The docs also state that some bundled plugins do not list ESLint 10
+  in their peer ranges yet: `eslint-plugin-react@7.37.5` (`^9.7`), `eslint-plugin-import@2.32.0` (`^9`)
+  and `eslint-plugin-jsx-a11y@6.10.2` (`^9`) — all latest releases. The earlier `peerDependencyRules`
+  override that hid these warnings was **removed**; `pnpm install` now reports them honestly. Rules of
+  all three plugins were verified to execute under ESLint 10 (`react/jsx-key`,
+  `import/no-anonymous-default-export`, `jsx-a11y/alt-text`, `react-hooks/rules-of-hooks`). All other
+  peer ranges are satisfied (Next 16.4.6 ↔ React 19.3, RTL 16.3 ↔ React 19 / DOM 10, typescript-eslint
+  8.74 ↔ TS < 6.1 / ESLint 10, Vitest 5.1 ↔ Vite 8 / Node ≥ 24, jest-dom 8 ↔ Vitest 5, Playwright 1.65
+  ↔ Next ≥ 1.51). Re-check when the plugins publish ESLint 10 ranges.
+- **pnpm 10.34.9** (10.x line) rather than 12.x: pinned to a line whose behaviour (`onlyBuiltDependencies`,
+  frozen lockfile) is known and verified here.
+- Fonts are bundled from `@fontsource-variable/*` (no network fetch at build time).
+
+## 2. Architecture
+
+Feature-based layout with a simplified clean architecture.
+
+```
+src/
+├── app/                       Next.js routes: / (home), /play
+├── components/                shared UI (best score)
+├── config/features.ts         build-time switches (debug panel, test harness)
+├── lib/ids.ts                 session ids & seeds (crypto.getRandomValues)
+├── styles/globals.css         Tailwind theme (Prototype V1.1 palette)
+└── features/game/
+    ├── domain/                PURE rules — no React/Next/DOM/Zustand/storage/timers
+    │   ├── types.ts           all game types (discriminated unions)
+    │   ├── difficulty.ts      GBS v0.1 table + timing constants (single source)
+    │   ├── motion.ts          velocity / travel time / position sampling
+    │   ├── scoring.ts         combo multiplier, points, accuracy
+    │   ├── random.ts          Mulberry32 RandomSource, shuffle
+    │   ├── question-generator.ts  content + options (R1–R5, bounded, fallback)
+    │   ├── answer-validator.ts    validation & input-buffer editing
+    │   └── game-engine.ts     state machine + rules for one session
+    ├── application/
+    │   ├── game-session.ts    one run: engine + session-bound timers/playback
+    │   ├── game-controller.ts orchestration, lifecycle, snapshot publishing, storage commit
+    │   └── stage-policy.ts    which layout changes abort a run
+    ├── infrastructure/
+    │   ├── clock/             performance.now · setTimeout · requestAnimationFrame
+    │   ├── renderer/          DOM transform renderer (implements Renderer)
+    │   └── storage/           LocalStorage RecordRepository (versioned)
+    ├── stores/game-store.ts   Zustand mirror of the controller snapshot (no rules)
+    ├── hooks/                 useGameSession (lifecycle), keyboard, harness params
+    ├── components/            HUD, stage, answer panel, number pad, result, debug panel
+    └── testing/               ManualClock, test rig (tests only)
+```
+
+Layer rules (enforced by ESLint `no-restricted-imports` / `no-restricted-globals` /
+`no-restricted-properties` on `domain/**`): the domain may not import React, Next.js, Zustand or outer
+layers, and may not use `window`, `document`, `localStorage`, `performance`, `setTimeout`,
+`requestAnimationFrame`, `Date.now()` or `Math.random()`.
+
+Single source of truth: the **engine** holds all rule state. The controller publishes immutable snapshots;
+Zustand only mirrors them for React. Per-frame motion never goes through React or Zustand — the renderer
+writes `transform` directly.
+
+## 3. State machine
+
+```
+IDLE → COUNTDOWN(3→2→1) → READY → PLAYING → ANSWERING → FEEDBACK ─┬─ lives > 0 → READY
+                                                                    └─ lives = 0 → COMPLETED → GAME_OVER
+IDLE … FEEDBACK(non-final) → INTERRUPTED (terminal)
+```
+
+`GamePhase` is a discriminated union; each variant carries only the data valid in that phase
+(e.g. `ANSWERING` has `openedAt`, `deadline`). There are no free-floating booleans.
+
+| Operation                 | Allowed in           | Rejections                                      |
+| ------------------------- | -------------------- | ----------------------------------------------- |
+| `startCountdown`          | IDLE                 | invalid-phase / completed / interrupted         |
+| `tickCountdown`           | COUNTDOWN            | —                                               |
+| `beginPlaying(qid)`       | READY                | stale-question                                  |
+| `openAnswer(qid, travel)` | PLAYING              | stale-question                                  |
+| `submit({qid, value})`    | ANSWERING            | already-settled, stale-question, invalid-answer |
+| `timeout(qid)`            | ANSWERING            | deadline-not-reached, already-settled           |
+| `advance(qid)`            | FEEDBACK             | stale-question                                  |
+| `markPresented()`         | COMPLETED            | —                                               |
+| `interrupt(reason)`       | any unfinished phase | completed, interrupted                          |
+
+- Question ids are `${sessionId}:q${n}`; every operation checks the id.
+- A question is settled once (`FEEDBACK` replaces `ANSWERING` atomically inside `settle`).
+- The final settlement builds a frozen `GameResult` immediately; afterwards nothing can modify it.
+
+## 4. Data model (excerpt)
+
+`GameConfig { mode: 'classic'; contentType: 'number'; seed; startLevel; startLives; isDebug; forcedContents? }`
+`Question = ChoiceQuestion | InputQuestion` (content is always a `string`, e.g. `"0281"`).
+`AnswerResult { outcome: 'correct' | 'wrong' | 'timeout'; pointsAwarded; levelBefore/After; livesAfter; baseDurationMs; actualTravelMs; final; … }`
+`GameResult { sessionId; rulesetVersion; contentType; mode; seed; isDebug; finalScore; correctCount; wrongCount; timeoutCount; totalAnswered; accuracy; highestPassedLevel; reachedLevel; maxCombo; fastestSuccessfulBaseDurationMs; actualTravelDurationMs; gameDurationMs; startedAt; completedAt }`
+`InterruptionReason = 'user-exit' | 'visibility-hidden' | 'stage-resized' | 'orientation-change' | 'route-change' | 'renderer-error' | 'unmount'`
+
+See `src/features/game/domain/types.ts` for the complete definitions.
+
+## 5. Clock abstraction
+
+```ts
+interface Clock {
+  now(): number /* monotonic */;
+  wallNow(): number;
+  schedule(ms, cb): Cancel;
+}
+interface FrameScheduler {
+  request(cb: (t) => void): Cancel;
+}
+```
+
+- Deadlines use `now()` (performance.now in browsers). `Date.now()` only stamps records.
+- The engine reads the clock itself on `submit` / `timeout`, so a submission is judged by the time it
+  actually reaches the engine, not by what the UI countdown shows.
+- Deadline timers may fire early: the engine refuses (`deadline-not-reached`) and the controller re-arms
+  for the remainder. No epsilon is used.
+- Tests use `ManualClock` (time moves only when advanced; can simulate early timers and stalls).
+
+## 6. Renderer
+
+```ts
+interface Renderer {
+  beginSession(): void; // per-session preparation (target font) — called at start()
+  prepare(content): Promise<TargetSize>;
+  play(plan): Playback;
+  clear(): void;
+  dispose(): void;
+}
+```
+
+- Phase 2A implementation: DOM element inside a 1000×600 logical layer scaled with `transform: scale()`.
+- **Target Font Policy** (`renderer/target-font.ts`, review P2-02): `beginSession()` (called at
+  `start()`, i.e. during the countdown) decides once per session between `primary` (bundled
+  JetBrains Mono loaded) and `fallback` (load failed or not finished within 2 s). The fallback is an
+  explicit stack **without** the primary family, so a late load can never swap the glyphs mid-flight;
+  the choice stays fixed for the whole session and the next session may use the primary font. The
+  timeout is always released; decisions of an older session or a disposed renderer are ignored
+  (generation check → `prepare` rejects, the controller ignores it for stale sessions).
+- `prepare` sets the text, applies the session font, then measures `offsetWidth/offsetHeight` in
+  logical units. It runs during READY, so motion starts with a stable width.
+- `play` samples `sampleMotion(plan, frameTime − t0)` on every rAF: position depends only on elapsed time
+  (60/120/144 Hz and dropped frames all give the same speed). Completion requires the target to be fully
+  off-stage. Diagnostics (P2-01): painted frames (incl. the first), max/mean gap between painted frames
+  (the delay before the first frame is not a gap), actual travel time, font choice. Frame timestamps are
+  treated as monotonic (no negative gaps, no backwards motion); a cancelled pass reports nothing.
+  Diagnostics reach React only once per pass (snapshot), never per frame. No rule uses them in Phase 2A
+  (a ranked frame-quality policy is a later phase).
+- After playback (or cancel) the target is hidden and its text cleared — the answer is not left in the DOM.
+- A Canvas 2D renderer can implement the same interface later; none is built now.
+
+## 7. Session lifecycle
+
+| Event                            | Behaviour                                                                   |
+| -------------------------------- | --------------------------------------------------------------------------- |
+| Normal completion                | final answer → `commit()` saves once → feedback → `present()` → GAME_OVER   |
+| Exit button                      | `interrupt('user-exit')` → INTERRUPTED, not saved                           |
+| Retry / new start                | previous session abandoned & disposed, new session id and timers            |
+| Route change / unmount           | hook cleanup → `controller.dispose('unmount')`; `pagehide` → `route-change` |
+| Page hidden                      | `visibilitychange` → `interrupt('visibility-hidden')`                       |
+| Stage width change / orientation | `reportStage` → `stage-policy` → `stage-resized` / `orientation-change`     |
+| Address bar show/hide            | stage is width-bound and sized with `svh`, so no change is reported         |
+| Renderer error                   | `renderer-error`                                                            |
+| Already completed run            | any interruption presents the saved result instead (never downgraded)       |
+| Stale callbacks                  | every timer is session-bound and dropped after dispose; ids are re-checked  |
+
+Resources released on dispose: timers (`GameSession`), rAF (renderer playback), ResizeObserver and
+matchMedia listener (stage), keyboard / visibility / pagehide listeners (hooks), store subscription.
+Stage observation lifecycle (review P1-03):
+
+- _Latest observation_ — last size reported by the currently mounted stage (cleared when it unmounts).
+- _Session baseline_ — taken from the latest observation at `start()`; when the stage mounts after the
+  session, its first observation becomes the baseline. No new ResizeObserver callback is required.
+- Every observation is compared with the baseline (not with the previous one), so many small changes
+  that add up to more than max(24 px, 3 %) are detected.
+- _Stage mount identity_ — `attachStage()` returns a handle; only the latest mounted stage may report,
+  detached stages are ignored and their size is never reused. An observation made before the
+  controller exists (child effects run before the parent's) is handed over when it is created.
+
+React Strict Mode: the session starts on a 0 ms timer that the discarded first effect pass cancels, so
+only one session is created (covered by a test).
+
+## 8. Storage schema (V2)
+
+```jsonc
+// localStorage["motion-eye:records"] — ONE payload, written with ONE setItem (no partial writes)
+{
+  "version": 2,                         // schema version
+  "meta": { "appVersion": "0.2.0", "updatedAt": 1764500000000, "migratedFrom": 1 },
+  "records": [GameRecord, …],           // recent runs, newest first, max 200
+  "lifetimeStats": LifetimeStats,       // career totals — never derived from `records`
+  "rulesetBests": { "gbs-0.1": RulesetBest, … },
+  "recentSessionIds": ["…", …],         // idempotency ledger, last 1000 saved runs
+  "quarantine": [{ "reason", "at", "value" }, …]   // invalid entries, max 50
+}
+```
+
+`LifetimeStats`: totalGames, totalCorrect, totalWrong (incl. time-outs), totalTimeout, totalAnswered,
+totalPlaytimeMs, bestScore, highestPassedLevel, maxCombo, fastestSuccessfulBaseDurationMs,
+first/lastCompletedAt. `RulesetBest`: games, bestScore (+ session id, time), highestPassedLevel,
+maxCombo, fastest base duration — per ruleset. Pure rules live in `domain/records.ts`.
+
+Three versions are kept apart: **schema** (`version`), **ruleset** (`rulesetVersion` on each record and
+best) and **app** (`meta.appVersion`). Record validation is structural and ruleset-agnostic.
+
+| Situation                                                 | Behaviour                                                                                                                                                                                                                                                                              |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Normal save                                               | record prepended (≤ 200), lifetime + ruleset best updated, id added to the ledger                                                                                                                                                                                                      |
+| Best record pruned from `records`                         | lifetime/ruleset bests unaffected                                                                                                                                                                                                                                                      |
+| Duplicate session id (recent records or ledger)           | `duplicate`, nothing counted                                                                                                                                                                                                                                                           |
+| Debug session                                             | `skipped-debug`, nothing written                                                                                                                                                                                                                                                       |
+| Interrupted session                                       | never offered to the repository                                                                                                                                                                                                                                                        |
+| V1 payload                                                | migrated in memory: valid records kept, statistics rebuilt from them (deduplicated), invalid entries quarantined; persisted by the next successful save. A failed write leaves V1 untouched. Records V1 had already pruned cannot be recovered — totals only cover what still existed. |
+| Invalid entries inside a V2 payload                       | moved to `quarantine` on the next save (overflow > 50 is first copied to `motion-eye:records:quarantine:<ts>`, verified)                                                                                                                                                               |
+| Invalid JSON / broken structure / inconsistent statistics | `corrupted`. Queries show a salvaged view (valid records). On save the raw value is copied to `motion-eye:records:corrupted:<ts>` and **read back**; only then is the payload rebuilt from the salvaged records. If the backup fails: `backup-failed`, original untouched              |
+| Unknown newer schema version                              | read-only (`unknown-version`); never overwritten                                                                                                                                                                                                                                       |
+| Storage unavailable / SecurityError                       | `unavailable`                                                                                                                                                                                                                                                                          |
+| Quota exceeded                                            | `quota-exceeded`; previous payload unchanged                                                                                                                                                                                                                                           |
+
+Idempotency scope and cost: a session id is a duplicate if it is in the recent records or in the ledger
+of the last 1000 saved ids (32 hex chars ≈ 35 KB). A re-submission older than 1000 runs would be
+accepted again — real duplicates come from the same in-memory session within seconds, and the controller
+commits once per session, so a bounded window was chosen over storing all history.
+
+Validation (records): non-negative integers for score/counts/combo/levels, reachedLevel ≥ 1,
+accuracy ∈ [0,1] and equal to correct/answered (± 1e-6), durations non-negative, base/actual travel
+positive or null, finite epoch timestamps with completedAt ≥ startedAt, totalAnswered = correct + wrong,
+timeout ≤ wrong, maxCombo ≤ correct, highestPassedLevel ≤ reachedLevel, no fastest time or passed level
+without a correct answer. GBS-specific numbers (level caps, digit counts, score formula) are not checked.
+Lifetime statistics have equivalent consistency checks; the sum of `rulesetBests[*].games` must equal
+`totalGames` and no record may beat `bestScore`.
+
+Save results are shown on the result screen; a failed save never hides the result.
+
+## 9. Debug panel & test harness
+
+- Debug panel: `next dev` only. Every non-dev build aliases `#debug-panel` to an empty component
+  (`next.config.ts` → `turbopack.resolveAlias`), so the panel code is not in production bundles
+  (verified by searching `.next/static`).
+- Debug sessions (`isDebug: true`) are never stored; the engine refuses debug-only operations otherwise.
+- Test harness: `/play?level=&seed=&lives=&content=` creates a debug session when
+  `NODE_ENV !== 'production'` or `NEXT_PUBLIC_ENABLE_TEST_HARNESS=true` (E2E build only).
+
+## 10. Testing strategy
+
+| Level          | Tooling                                                                  | Focus                                                                              |
+| -------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| Domain unit    | Vitest (node env)                                                        | rules, difficulty, scoring, RNG, generator quality (21,000 sets), deadlines, races |
+| Application    | Vitest + jsdom + ManualClock + real DOM renderer                         | flow, lifecycle, stale callbacks, persistence                                      |
+| Infrastructure | Vitest + jsdom                                                           | renderer timing at 60/120/144 Hz, cleanup; storage failure modes                   |
+| Components     | React Testing Library                                                    | answer panel, number pad, keyboard, Strict Mode                                    |
+| E2E            | Playwright (desktop 1440×900, mobile 390×844) against a production build | the 12 core flows                                                                  |
+
+E2E never uses a debug API to learn answers: it reads the number while it moves, as a player does.
+
+## 11. Known technical limitations
+
+- Docker cannot run in the agent's development environment (no registry access); the Docker flows are
+  verified by the GitHub Actions jobs `docker-dev`, `docker-prod` and `docker-e2e`. See TEST_REPORT.md.
+- E2E covered Chromium only (desktop + Pixel-class mobile emulation); WebKit/Firefox not yet.
+- Real 120/144 Hz hardware was not available; refresh-rate behaviour is verified with simulated frame series.
+- Noto Sans TC is not bundled; CJK text uses system fonts in Phase 2A (numbers use bundled JetBrains Mono).
+- Hot reload inside Docker on macOS/Windows bind mounts may need polling; untested here.
+- `eslint-config-next`'s bundled react/import/jsx-a11y plugins declare peers only up to ESLint 9 (see §1).
+- The idempotency ledger is bounded (1000 runs).

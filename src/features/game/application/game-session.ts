@@ -1,0 +1,75 @@
+/**
+ * GameSession — one run: the engine plus every resource bound to it.
+ * All timers / frames / playbacks scheduled through the session are cancelled together,
+ * and callbacks of a disposed session are dropped (they can never touch a newer session).
+ */
+import { GameEngine } from '../domain/game-engine';
+import { createRandom } from '../domain/random';
+import type { Cancel, Clock, GameConfig, Playback, RandomSource, SessionId } from '../domain/types';
+
+export class GameSession {
+  readonly id: SessionId;
+  readonly engine: GameEngine;
+  /** Separate stream for non-content timing (ready delay) so it never shifts question generation. */
+  readonly timingRandom: RandomSource;
+  private readonly clock: Clock;
+  private readonly cancels = new Set<Cancel>();
+  private playback: Playback | null = null;
+  private disposedFlag = false;
+  committed = false;
+
+  constructor(id: SessionId, config: GameConfig, clock: Clock) {
+    this.id = id;
+    this.clock = clock;
+    this.engine = new GameEngine({
+      sessionId: id,
+      config,
+      clock,
+      random: createRandom(config.seed),
+    });
+    this.timingRandom = createRandom((config.seed ^ 0x9e3779b9) >>> 0);
+  }
+
+  get disposed(): boolean {
+    return this.disposedFlag;
+  }
+
+  /** Schedules a callback bound to this session; dropped if the session is disposed first. */
+  schedule(delayMs: number, callback: () => void): Cancel {
+    if (this.disposedFlag) return () => undefined;
+    let cancelled = false;
+    const cancelTimer = this.clock.schedule(delayMs, () => {
+      this.cancels.delete(cancel);
+      if (cancelled || this.disposedFlag) return;
+      callback();
+    });
+    const cancel: Cancel = () => {
+      cancelled = true;
+      cancelTimer();
+      this.cancels.delete(cancel);
+    };
+    this.cancels.add(cancel);
+    return cancel;
+  }
+
+  setPlayback(p: Playback | null): void {
+    this.playback = p;
+  }
+
+  cancelPlayback(): void {
+    this.playback?.cancel();
+    this.playback = null;
+  }
+
+  get pendingTimers(): number {
+    return this.cancels.size;
+  }
+
+  dispose(): void {
+    if (this.disposedFlag) return;
+    this.disposedFlag = true;
+    for (const c of [...this.cancels]) c();
+    this.cancels.clear();
+    this.cancelPlayback();
+  }
+}

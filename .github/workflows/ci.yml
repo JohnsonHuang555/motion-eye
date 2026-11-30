@@ -1,0 +1,160 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  verify:
+    name: Lint · Typecheck · Unit tests · Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4 # version comes from package.json "packageManager"
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  e2e:
+    name: Playwright E2E
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+
+  docker-dev:
+    name: Docker dev container (compose)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Run as the runner's uid (not 1000) to exercise the UID/GID path
+        run: |
+          printf 'UID=%s\nGID=%s\n' "$(id -u)" "$(id -g)" > .env
+          cat .env
+      - run: docker compose config -q
+      - name: Start the dev server (no Node.js/pnpm used on the host)
+        run: docker compose up --build -d app
+      - name: Wait for HTTP 200
+        run: |
+          for i in $(seq 1 120); do curl -fsS -o /dev/null http://localhost:3000/ && break; sleep 2; done
+          curl -fsS http://localhost:3000/ | grep -c 'Motion Eye' >/dev/null
+          curl -fsS http://localhost:3000/play | grep -c 'Motion Eye' >/dev/null
+      - name: Node.js inside the container
+        run: docker compose exec -T app node --version
+      - run: docker compose exec -T app pnpm lint
+      - run: docker compose exec -T app pnpm typecheck
+      - run: docker compose exec -T app pnpm test
+      - name: Production build inside the dev container (alongside the running dev server)
+        run: docker compose exec -T app pnpm build
+      - name: Dev server still healthy after the build
+        run: curl -fsS http://localhost:3000/play | grep -c 'Motion Eye' >/dev/null
+      - name: Hot reload through the bind mount
+        run: |
+          mkdir -p src/app/hot-reload-probe
+          printf "export default function P() { return <p>probe-one</p>; }\n" > src/app/hot-reload-probe/page.tsx
+          for i in $(seq 1 60); do curl -fsS http://localhost:3000/hot-reload-probe 2>/dev/null | grep -c probe-one >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:3000/hot-reload-probe | grep -c probe-one >/dev/null
+          sed -i 's/probe-one/probe-two/' src/app/hot-reload-probe/page.tsx
+          for i in $(seq 1 60); do curl -fsS http://localhost:3000/hot-reload-probe 2>/dev/null | grep -c probe-two >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:3000/hot-reload-probe | grep -c probe-two >/dev/null
+          rm -rf src/app/hot-reload-probe
+      - name: Host stays clean; named volumes are writable for the host uid
+        run: |
+          # Docker creates empty mount points; no packages or build output may land on the host.
+          test -z "$(ls -A node_modules 2>/dev/null)"
+          test -z "$(ls -A .next 2>/dev/null)"
+          docker compose exec -T app sh -c 'id && touch node_modules/.w .next/.w /pnpm/store/.w && rm node_modules/.w .next/.w /pnpm/store/.w'
+          test "$(docker compose exec -T app id -u)" = "$(id -u)"
+          git status --porcelain
+          test -z "$(git status --porcelain --untracked-files=all | grep -v '^?? .env$')"
+      - name: Logs
+        if: ${{ failure() }}
+        run: docker compose logs app
+      - if: ${{ always() }}
+        run: docker compose down -v
+
+  docker-prod:
+    name: Docker production image (compose)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker compose --profile prod up --build -d prod
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://localhost:3001/ && break; sleep 1; done
+          curl -fsS http://localhost:3001/ | grep -c 'Motion Eye' >/dev/null
+          curl -fsS http://localhost:3001/play | grep -c 'Motion Eye' >/dev/null
+          test "$(docker compose --profile prod exec -T prod id -u)" != "0"
+      - name: Healthcheck reports healthy
+        run: |
+          id=$(docker compose --profile prod ps -q prod)
+          for i in $(seq 1 30); do s=$(docker inspect -f '{{.State.Health.Status}}' "$id"); [ "$s" = healthy ] && break; sleep 2; done
+          docker inspect -f '{{.State.Health.Status}}' "$id" | grep -c healthy
+      - name: Debug panel is not in the production bundle
+        run: |
+          id=$(docker compose --profile prod ps -q prod)
+          docker exec "$id" test -d /app/.next/static
+          test "$(docker exec "$id" grep -rl 'Game Debug Panel' /app/.next/static | wc -l)" = 0
+      - name: Logs
+        if: ${{ failure() }}
+        run: docker compose --profile prod logs prod
+      - if: ${{ always() }}
+        run: docker compose --profile prod down -v
+
+  docker-e2e:
+    name: Playwright E2E in Docker (compose e2e service)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: printf 'UID=%s\nGID=%s\n' "$(id -u)" "$(id -g)" > .env
+      - run: docker compose --profile e2e run --build --rm e2e
+      - name: Reports belong to the host user; no build output on the host
+        if: ${{ !cancelled() }}
+        run: |
+          ls -ld playwright-report
+          test "$(stat -c %u playwright-report)" = "$(id -u)"
+          test -z "$(ls -A .next 2>/dev/null)"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report-docker
+          path: playwright-report/
+          retention-days: 14
+      - if: ${{ always() }}
+        run: docker compose --profile e2e down -v

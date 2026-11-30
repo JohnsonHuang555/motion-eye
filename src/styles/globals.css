@@ -1,0 +1,51 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
+
+/* Prototype V1.1 base palette (full visual design is Phase 2B). */
+/* Short screens (e.g. 360×640): compact controls so the confirm button stays on screen. */
+@custom-variant short (@media (max-height: 700px));
+
+@theme {
+  --color-bg: #0b1120;
+  --color-surface: #151e2f;
+  --color-surface-2: #1a2539;
+  --color-surface-3: #22304a;
+  --color-stage: #0d1525;
+  --color-primary: #2dd4bf;
+  --color-primary-ink: #042420;
+  --color-secondary: #60a5fa;
+  --color-success: #22c55e;
+  --color-danger: #f43f5e;
+  --color-warning: #fbbf24;
+  --color-text: #f8fafc;
+  --color-text-2: #94a3b8;
+  --color-text-3: #7486a0;
+  --color-border: #263449;
+  --color-border-2: #34465f;
+  --font-sans:
+    'Inter Variable', 'Noto Sans TC', system-ui, -apple-system, 'PingFang TC', 'Microsoft JhengHei',
+    sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-bg);
+    color: var(--color-text);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    min-height: 100dvh;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid #93c5fd;
+    outline-offset: 2px;
+  }
+  button {
+    cursor: pointer;
+  }
+}
