@@ -5,7 +5,12 @@
  */
 import { useEffect, useRef } from 'react';
 import { STAGE_HEIGHT, STAGE_WIDTH } from '../domain/difficulty';
-import { createDomRenderer, documentFontsReady } from '../infrastructure/renderer/dom-renderer';
+import { createDomRenderer } from '../infrastructure/renderer/dom-renderer';
+import {
+  documentFontLoader,
+  TARGET_FALLBACK_FAMILY,
+  TARGET_PRIMARY_FAMILY,
+} from '../infrastructure/renderer/target-font';
 import { createBrowserClock } from '../infrastructure/clock/browser-clock';
 import { useGame, useGameSnapshot } from './game-context';
 import { StageOverlay } from './stage-overlay';
@@ -22,11 +27,19 @@ export function GameStage() {
   useEffect(() => {
     const target = targetRef.current;
     if (!target) return;
+    const clock = createBrowserClock();
     const renderer = createDomRenderer({
       target,
-      frames: createBrowserClock(),
-      fontsReady: documentFontsReady(TARGET_FONT),
+      frames: clock,
+      font: {
+        loader: documentFontLoader(TARGET_FONT),
+        schedule: (ms, cb) => clock.schedule(ms, cb),
+        primaryFamily: TARGET_PRIMARY_FAMILY,
+        fallbackFamily: TARGET_FALLBACK_FAMILY,
+      },
     });
+    // The stage may mount after the session started: prepare the font for it right away.
+    renderer.beginSession();
     rendererRef.current = renderer;
     return () => {
       if (rendererRef.current === renderer) rendererRef.current = null;

@@ -72,6 +72,8 @@ export default function DebugPanel() {
               {s.motion?.frames ?? '—'} · mean {fmt(s.motion?.meanFrameGapMs)} · max{' '}
               {fmt(s.motion?.maxFrameGapMs)}
             </dd>
+            <dt>Font</dt>
+            <dd data-testid="dbg-font">{s.motion?.font ?? '—'}</dd>
             <dt>Deadline</dt>
             <dd>
               {s.answerWindow

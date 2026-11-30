@@ -185,7 +185,9 @@ export class GameController {
     // Baseline = what the player currently sees. If no stage has reported yet (it mounts after the
     // session), the first observation becomes the baseline. Never wait for another ResizeObserver call.
     this.stageBaseline = this.latestStage;
-    this.deps.getRenderer()?.clear();
+    const renderer = this.deps.getRenderer();
+    renderer?.clear();
+    renderer?.beginSession(); // per-session font decision starts during the countdown
     session.engine.startCountdown();
     this.publish();
     this.scheduleCountdown(session);

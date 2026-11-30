@@ -305,10 +305,17 @@ export interface RecordRepository {
 
 // —— Rendering ————————————————————————————————————————————————————————————
 
+/**
+ * Per-pass rendering diagnostics (debug/telemetry only — no rule depends on them in Phase 2A).
+ * `frames` counts painted frames including the first; gaps are measured between painted frames
+ * (the delay before the first frame is not a gap). All values are finite and ≥ 0.
+ */
 export interface PlaybackDiagnostics {
   readonly frames: number;
   readonly maxFrameGapMs: number;
   readonly meanFrameGapMs: number;
+  /** Which target font the pass used (`unmanaged` when no font policy is configured). */
+  readonly font: 'primary' | 'fallback' | 'unmanaged';
 }
 
 export type PlaybackOutcome =
@@ -330,6 +337,11 @@ export interface Playback {
  * Phase 2A ships one implementation (DOM transform + rAF). Canvas 2D can implement the same contract later.
  */
 export interface Renderer {
+  /**
+   * A new session begins: per-session choices (target font) are reset and prepared early
+   * (during the countdown). Results of earlier sessions must not leak into the new one.
+   */
+  beginSession(): void;
   /** Resolves once fonts/layout are ready; returns the target size in logical units. */
   prepare(content: string): Promise<TargetSize>;
   play(plan: MotionPlan): Playback;

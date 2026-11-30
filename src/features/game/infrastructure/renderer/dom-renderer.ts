@@ -2,6 +2,7 @@
  * DOM Renderer — moves one text node with `translate3d` inside a logical 1000×600 layer.
  * Position is computed from elapsed rAF time (sampleMotion), never from per-frame steps,
  * so 60/120/144 Hz and dropped frames all yield the same speed. React is never re-rendered per frame.
+ * The target font is fixed per session by the Target Font Policy (see target-font.ts) before measuring.
  */
 import { sampleMotion } from '../../domain/motion';
 import type {
@@ -9,34 +10,22 @@ import type {
   FrameScheduler,
   MotionPlan,
   Playback,
+  PlaybackDiagnostics,
   PlaybackOutcome,
   Renderer,
   TargetSize,
 } from '../../domain/types';
+import { decideFont } from './target-font';
+import type { FontChoice, FontDecision, TargetFontConfig } from './target-font';
 
 export interface DomRendererOptions {
   /** The moving element, positioned at (0,0) inside the logical stage layer. */
   readonly target: HTMLElement;
   readonly frames: FrameScheduler;
-  /** Waits until the target font can be rendered (avoids width changes mid-flight). */
-  readonly fontsReady?: (content: string) => Promise<void>;
+  /** Target font policy. Without it the element's CSS font is used as-is (`unmanaged`). */
+  readonly font?: TargetFontConfig;
   /** Override for environments without layout (jsdom). Defaults to offsetWidth/offsetHeight. */
   readonly measure?: (el: HTMLElement) => TargetSize;
-}
-
-const FONT_TIMEOUT_MS = 2000;
-
-export function documentFontsReady(fontSpec: string): (content: string) => Promise<void> {
-  return async (content) => {
-    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
-    if (!fonts) return;
-    const load = fonts
-      .load(fontSpec, content)
-      .then(() => fonts.ready)
-      .then(() => undefined);
-    const cap = new Promise<void>((resolve) => setTimeout(resolve, FONT_TIMEOUT_MS));
-    await Promise.race([load, cap]).catch(() => undefined);
-  };
 }
 
 const defaultMeasure = (el: HTMLElement): TargetSize => ({
@@ -49,6 +38,26 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
   const measure = options.measure ?? defaultMeasure;
   let active: { cancel: Cancel; finish: (o: PlaybackOutcome) => void } | null = null;
   let disposed = false;
+  // Font policy state: one decision per session; `generation` invalidates stale decisions.
+  let generation = 0;
+  let fontChoice: FontChoice | null = null;
+  let decision: { generation: number; decision: FontDecision } | null = null;
+
+  const startDecision = () => {
+    if (!options.font || fontChoice !== null || decision) return;
+    decision = { generation, decision: decideFont(options.font) };
+  };
+  const resetFont = () => {
+    generation += 1;
+    decision?.decision.cancel();
+    decision = null;
+    fontChoice = null;
+  };
+  const applyFont = (choice: FontChoice) => {
+    if (!options.font) return;
+    target.style.fontFamily =
+      choice === 'primary' ? options.font.primaryFamily : options.font.fallbackFamily;
+  };
 
   const hide = () => {
     target.style.visibility = 'hidden';
@@ -57,13 +66,31 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
   hide();
 
   return {
+    beginSession() {
+      if (disposed) return;
+      resetFont();
+      startDecision(); // prepare the digit font during the countdown
+    },
+
     async prepare(content: string): Promise<TargetSize> {
       if (disposed) throw new Error('renderer disposed');
       hide();
       target.textContent = content;
-      await options.fontsReady?.(content);
+      if (options.font) {
+        if (fontChoice === null) {
+          startDecision();
+          const pending = decision;
+          if (!pending) throw new Error('font decision unavailable');
+          const choice = await pending.decision.promise;
+          // A newer session (or dispose) started meanwhile: this result is stale.
+          if (disposed || pending.generation !== generation) throw new Error('stale font decision');
+          fontChoice = choice;
+          decision = null;
+        }
+        applyFont(fontChoice); // fixed for the whole session — never swapped mid-flight
+      }
       if (disposed) throw new Error('renderer disposed');
-      const size = measure(target); // forces layout after fonts are ready
+      const size = measure(target); // forces layout with the chosen font
       if (!(size.width > 0) || !(size.height > 0)) throw new Error('target has no measurable size');
       return size;
     },
@@ -90,6 +117,9 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
         resolveDone(o);
       };
 
+      const font: PlaybackDiagnostics['font'] = options.font
+        ? (fontChoice ?? 'fallback')
+        : 'unmanaged';
       let t0: number | null = null;
       let last = 0;
       let frameCount = 0;
@@ -103,21 +133,25 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
             last = frameTime;
             target.style.visibility = 'visible';
           }
-          const gap = frameTime - last;
+          // Timestamps are treated as monotonic: a (buggy) earlier timestamp never yields a
+          // negative gap or moves the target backwards.
+          const now = Math.max(last, frameTime);
+          const gap = now - last;
           if (gap > maxGap) maxGap = gap;
-          last = frameTime;
+          last = now;
           frameCount += 1;
-          const sample = sampleMotion(plan, frameTime - t0);
+          const elapsed = now - t0;
+          const sample = sampleMotion(plan, elapsed);
           target.style.transform = `translate3d(${sample.x.toFixed(2)}px, ${y}px, 0)`;
           if (sample.done) {
-            const actual = frameTime - t0;
             finish({
               status: 'completed',
-              actualTravelMs: actual,
+              actualTravelMs: elapsed,
               diagnostics: {
                 frames: frameCount,
                 maxFrameGapMs: maxGap,
-                meanFrameGapMs: frameCount > 1 ? actual / (frameCount - 1) : 0,
+                meanFrameGapMs: frameCount > 1 ? elapsed / (frameCount - 1) : 0,
+                font,
               },
             });
           } else {
@@ -142,6 +176,7 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
 
     dispose() {
       if (disposed) return;
+      resetFont(); // releases the font timeout; late results are ignored
       active?.cancel();
       hide();
       target.textContent = '';

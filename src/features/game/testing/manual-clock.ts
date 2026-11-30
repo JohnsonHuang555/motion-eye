@@ -82,6 +82,13 @@ export class ManualClock implements Clock, FrameScheduler {
     for (const f of batch) f.callback(this.t);
   }
 
+  /** Deliver pending animation frames with an arbitrary timestamp (e.g. a non-monotonic one). */
+  frameAt(frameTime: MonotonicMs): void {
+    const batch = this.frames;
+    this.frames = [];
+    for (const f of batch) f.callback(frameTime);
+  }
+
   /** Run frames at a fixed interval until no frames are requested or `maxMs` elapses. */
   runFrames(intervalMs: number, maxMs = 60_000): number {
     let n = 0;

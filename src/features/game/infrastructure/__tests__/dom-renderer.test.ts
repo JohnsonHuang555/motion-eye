@@ -131,3 +131,62 @@ describe('DOM renderer', () => {
     }
   });
 });
+
+describe('DOM renderer — frame diagnostics (P2-01)', () => {
+  it('first frame is not a gap; mean/max are computed between painted frames', async () => {
+    const { clock, renderer } = setup();
+    const plan = planMotion(spec(), await renderer.prepare('12'));
+    const pb = renderer.play(plan);
+    clock.frame(500); // long delay before the first frame: not counted as a gap
+    clock.runFrames(10);
+    const o = await pb.done;
+    if (o.status !== 'completed') throw new Error(o.status);
+    expect(o.diagnostics.maxFrameGapMs).toBe(10);
+    expect(o.diagnostics.meanFrameGapMs).toBeCloseTo(10, 6);
+    expect(o.diagnostics.frames).toBe(Math.round(o.actualTravelMs / 10) + 1);
+    expect(o.diagnostics.font).toBe('unmanaged');
+  });
+
+  it('a long dropped-frame stretch gives finite, non-negative diagnostics', async () => {
+    const { clock, renderer } = setup();
+    const plan = planMotion(spec(), await renderer.prepare('1234'));
+    const pb = renderer.play(plan);
+    clock.frame(16);
+    clock.frame(16);
+    clock.frame(5000); // tab stalled for 5 s: the pass completes on this frame
+    const o = await pb.done;
+    if (o.status !== 'completed') throw new Error(o.status);
+    expect(o.diagnostics).toMatchObject({ frames: 3, maxFrameGapMs: 5000 });
+    expect(o.diagnostics.meanFrameGapMs).toBe(2508);
+    for (const v of [o.actualTravelMs, o.diagnostics.meanFrameGapMs, o.diagnostics.maxFrameGapMs])
+      expect(Number.isFinite(v) && v >= 0).toBe(true);
+  });
+
+  it('a non-monotonic frame timestamp never yields negative gaps or backwards motion', async () => {
+    const { clock, target, renderer } = setup();
+    const xOf = () => Number(/translate3d\(([-\d.]+)px/.exec(target.style.transform)?.[1]);
+    const plan = planMotion(spec(), await renderer.prepare('12'));
+    const pb = renderer.play(plan);
+    clock.frameAt(2000);
+    clock.frameAt(2100);
+    const x = xOf();
+    clock.frameAt(1900); // bogus earlier timestamp
+    expect(xOf()).toBe(x);
+    clock.frameAt(4000);
+    const o = await pb.done;
+    if (o.status !== 'completed') throw new Error(o.status);
+    expect(o.diagnostics.maxFrameGapMs).toBe(1900);
+    expect(o.actualTravelMs).toBe(2000);
+  });
+
+  it('after cancel no further frames are processed and no diagnostics are reported', async () => {
+    const { clock, renderer } = setup();
+    const plan = planMotion(spec(), await renderer.prepare('12'));
+    const pb = renderer.play(plan);
+    clock.frame(16);
+    pb.cancel();
+    clock.runFrames(16, 2000);
+    expect(clock.pendingFrames).toBe(0);
+    expect(await pb.done).toEqual({ status: 'cancelled' });
+  });
+});
