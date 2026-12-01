@@ -215,6 +215,14 @@ test('2C-14/15/16/17 settings persist; language, sound, motion and contrast appl
   await page.getByTestId('settings-sound').locator('..').click();
   await page.getByTestId('settings-volume').focus();
   await page.keyboard.press('Home');
+  // Phase 2D-1: settings persist asynchronously (cross-tab lock) — wait for the stored value.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => JSON.parse(localStorage.getItem('motion-eye:settings') ?? '{}').masterVolume,
+      ),
+    )
+    .toBe(0);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-contrast', 'high');
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
