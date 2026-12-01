@@ -74,6 +74,8 @@ const createTutorialRenderer: TutorialRendererFactory = (target) => {
 interface Attempt {
   readonly id: number;
   timer: number | null;
+  /** Settles the pending fixation wait (so a cancelled attempt never leaves a dangling promise). */
+  wake: (() => void) | null;
   playback: Playback | null;
   cancelled: boolean;
 }
@@ -117,6 +119,8 @@ export function TutorialScreen({
     a.cancelled = true;
     if (a.timer !== null) window.clearTimeout(a.timer);
     a.timer = null;
+    a.wake?.(); // end the awaited fixation wait; the attempt is no longer live, so it returns
+    a.wake = null;
     a.playback?.cancel();
     attemptRef.current = null;
     rendererRef.current?.clear();
@@ -146,6 +150,7 @@ export function TutorialScreen({
     const attempt: Attempt = {
       id: ++attemptSeqRef.current,
       timer: null,
+      wake: null,
       playback: null,
       cancelled: false,
     };
@@ -168,8 +173,10 @@ export function TutorialScreen({
       const size = await renderer.prepare(answer);
       if (!live()) return;
       await new Promise<void>((resolve) => {
+        attempt.wake = resolve;
         attempt.timer = window.setTimeout(() => {
           attempt.timer = null;
+          attempt.wake = null;
           resolve();
         }, fixationMs);
       });

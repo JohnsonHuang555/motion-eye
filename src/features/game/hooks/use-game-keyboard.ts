@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 import { inputKeyFromKeyboard } from '../domain/answer-validator';
 import type { GameCommands } from './use-game-session';
 import type { GameStore } from '../stores/game-store';
-import { mayHandleShortcut } from './keyboard-policy';
+import { isInteractiveTarget, mayHandleShortcut } from './keyboard-policy';
 
 /**
  * Desktop shortcuts: 1–4 for options; digits / Backspace / Delete / Enter for typed answers.
@@ -18,6 +18,19 @@ export function useGameKeyboard(
 ): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A held Enter on a focused game button would re-activate it on every auto-repeat (typing
+      // 55555 on a keypad key, or confirming into the next round). Only the first press counts.
+      if (
+        e.repeat &&
+        e.key === 'Enter' &&
+        !e.defaultPrevented &&
+        isInteractiveTarget(e.target) &&
+        e.target instanceof Element &&
+        e.target.closest('[data-testid="game"]')
+      ) {
+        e.preventDefault();
+        return;
+      }
       if (isBlocked()) return;
       const s = store.getState().snapshot;
       if (s.phase !== 'ANSWERING' || !s.question) return;
