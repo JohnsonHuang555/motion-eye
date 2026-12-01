@@ -52,10 +52,10 @@ describe.each(['zh-TW', 'en'] as const)('HUD with stress values (%s)', (locale) 
       );
       const t = getTranslator(locale);
       const el = screen.getByTestId('score');
-      const [wide, narrow] = el.querySelectorAll('span[aria-hidden="true"]');
-      expect(wide).toHaveTextContent(t.compact(score));
-      expect(narrow).toHaveTextContent(t.compact(score, COMPACT_FROM_NARROW));
-      expect(el).toHaveAttribute('aria-label', t.t('hud.scoreAria', { score: t.num(score) }));
+      expect(el.textContent).toBe(t.compact(score)); // wide HUD (jsdom matches no media query)
+      expect(screen.getByTestId('score-full')).toHaveTextContent(
+        t.t('hud.scoreAria', { score: t.num(score) }),
+      );
       expect(screen.getByTestId('level')).toHaveTextContent(`Lv.${level}`);
       expect(screen.getByTestId('combo')).toHaveTextContent(String(combo));
       expect(screen.getByTestId('lives')).toBeInTheDocument();
@@ -71,7 +71,26 @@ describe('result keeps the full score', () => {
       { locale },
     );
     const el = screen.getByTestId('final-score');
-    expect(el).toHaveAttribute('aria-label', expect.stringContaining('99,999,999'));
+    expect(el).toHaveTextContent('99,999,999');
+    expect(screen.getByTestId('final-score-full')).toHaveTextContent('99,999,999');
     expect(el.style.fontSize).toMatch(/cqi/); // shrinks with the column width, never compacts
+  });
+});
+
+describe('narrow HUD (portrait phone / short landscape)', () => {
+  it('switches to the compact form from 100,000', () => {
+    const mm = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...mm(q), matches: true })) as typeof window.matchMedia;
+    try {
+      renderGameUi(<GameHud onExit={() => undefined} />, {
+        phase: 'ANSWERING',
+        stats: stats({ score: 999_999 }),
+      });
+      expect(screen.getByTestId('score')).toHaveTextContent(/^99\.9萬$/);
+      expect(screen.getByTestId('score-full')).toHaveTextContent('999,999');
+    } finally {
+      window.matchMedia = mm;
+    }
+    expect(getTranslator('en').compact(99_999, COMPACT_FROM_NARROW)).toBe('99,999');
   });
 });

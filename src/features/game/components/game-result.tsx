@@ -236,19 +236,24 @@ function CountUp({ value }: { value: number }) {
     };
   }, [value, num]);
   return (
-    <span
-      ref={ref}
-      data-testid="final-score"
-      aria-label={t('result.finalScoreAria', { score: num(value) })}
-      className="font-mono leading-[.95] font-black tracking-[-.03em] whitespace-nowrap tabular-nums"
-      // Full score always (no compact form here): the size shrinks only when a long score would
-      // not fit the column (≈0.6em per monospace glyph incl. tracking) — P2-02.
-      style={{
-        fontSize: `min(clamp(64px, 9vw, 112px), calc(100cqi / ${(num(value).length * 0.6).toFixed(2)}))`,
-      }}
-    >
-      {num(value)}
-    </span>
+    <>
+      <span className="sr-only" data-testid="final-score-full">
+        {t('result.finalScoreAria', { score: num(value) })}
+      </span>
+      <span
+        ref={ref}
+        data-testid="final-score"
+        aria-hidden="true"
+        className="font-mono leading-[.95] font-black tracking-[-.03em] whitespace-nowrap tabular-nums"
+        // Full score always (no compact form here): the size shrinks only when a long score would
+        // not fit the column (≈0.6em per monospace glyph incl. tracking) — P2-02.
+        style={{
+          fontSize: `min(clamp(64px, 9vw, 112px), calc(100cqi / ${(num(value).length * 0.6).toFixed(2)}))`,
+        }}
+      >
+        {num(value)}
+      </span>
+    </>
   );
 }
 

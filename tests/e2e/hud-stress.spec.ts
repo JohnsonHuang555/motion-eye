@@ -95,7 +95,9 @@ for (const [w, h] of VIEWPORTS) {
               `${parts[i]![0]} overlaps ${parts[j]![0]} — ${ctx}`,
             ).toBe(false);
         // The full score is always available to assistive tech.
-        await expect(page.getByTestId('score')).toHaveAttribute('aria-label', /[\d,]+/);
+        await expect(page.getByTestId('score-full')).toContainText(
+          new Intl.NumberFormat(locale === 'en' ? 'en-US' : 'zh-TW').format(score),
+        );
         // Stage size never depends on the values shown in the HUD.
         baseline ??= m.stage;
         expect(m.stage, `stage moved/resized — ${ctx}`).toEqual(baseline);

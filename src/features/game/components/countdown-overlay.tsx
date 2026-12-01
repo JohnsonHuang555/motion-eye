@@ -20,10 +20,11 @@ export function CountdownOverlay() {
         <div className="text-secondary font-mono text-[clamp(16px,3cqi,30px)] leading-none font-extrabold">
           Lv.{level}
         </div>
+        <span className="sr-only">{t('countdown.aria', { n: countdown })}</span>
         <div
           key={countdown}
           data-testid="countdown"
-          aria-label={t('countdown.aria', { n: countdown })}
+          aria-hidden="true"
           className="animate-count-in font-mono text-[clamp(72px,19cqi,190px)] leading-none font-extrabold"
         >
           {countdown}

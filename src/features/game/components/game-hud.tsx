@@ -6,7 +6,8 @@
  * move the stage.
  */
 import { useI18n } from '@/i18n/i18n-provider';
-import { COMPACT_FROM_NARROW } from '@/i18n/translate';
+import { COMPACT_FROM, COMPACT_FROM_NARROW } from '@/i18n/translate';
+import { NARROW_HUD_QUERY, useMediaQuery } from '@/lib/use-media-query';
 import { cn } from '@/ui/cn';
 import { IconButton } from '@/ui/icon-button';
 import { Icon, LifeGlyph } from '@/ui/icons';
@@ -108,15 +109,17 @@ export function ComboIndicator() {
   return (
     <span
       data-testid="combo"
-      aria-label={t('hud.combo', { n: combo, mult: mult.toFixed(2) })}
       className={cn(
         'phone:gap-1 inline-flex items-center gap-2 font-bold',
         on ? 'text-warning' : 'text-text-3',
       )}
     >
+      {/* Accessible text instead of aria-label on a generic element (not allowed by ARIA). */}
+      <span className="sr-only">{t('hud.combo', { n: combo, mult: mult.toFixed(2) })}</span>
       <Icon name="flame" className="phone:size-4 size-[18px]" />
       <b
         key={combo}
+        aria-hidden="true"
         className={cn(
           'phone:text-[17px] font-mono text-[22px] leading-none font-extrabold',
           on ? 'text-warning animate-bump' : 'text-text-2',
@@ -125,6 +128,7 @@ export function ComboIndicator() {
         {combo}
       </b>
       <span
+        aria-hidden="true"
         className={cn(
           'phone:hidden land-short:hidden rounded-[6px] px-1.5 py-1 font-mono text-[13px] leading-none font-bold',
           on ? 'bg-warning-soft text-warning' : 'bg-surface-3 text-text-2',
@@ -156,9 +160,10 @@ export function PersonalBestIndicator() {
         {previous === null && score === 0 ? (
           '—'
         ) : (
-          <span aria-label={num(Math.max(previous ?? 0, score))}>
-            {compact(Math.max(previous ?? 0, score))}
-          </span>
+          <>
+            <span className="sr-only">{num(Math.max(previous ?? 0, score))}</span>
+            <span aria-hidden="true">{compact(Math.max(previous ?? 0, score))}</span>
+          </>
         )}
       </b>
     </span>
@@ -167,26 +172,29 @@ export function PersonalBestIndicator() {
 
 export function ScoreDisplay() {
   const { t, num, compact } = useI18n();
+  const narrow = useMediaQuery(NARROW_HUD_QUERY);
   const score = useGameSnapshot((s) => s.stats?.score ?? 0);
   return (
     <span className="flex flex-col leading-none">
-      <span className="text-text-3 phone:hidden land-short:hidden mb-[5px] text-xs font-semibold">
+      <span
+        aria-hidden="true"
+        className="text-text-3 phone:hidden land-short:hidden mb-[5px] text-xs font-semibold"
+      >
         {t('hud.score')}
+      </span>
+      {/* The full value is always in the screen-reader text; the visible number is the full
+          grouped number, or a compact form for very large values (from 100,000 on narrow HUDs,
+          1,000,000 otherwise). The result screen always shows the full score. */}
+      <span className="sr-only" data-testid="score-full">
+        {t('hud.scoreAria', { score: num(score) })}
       </span>
       <span
         key={score}
         data-testid="score"
-        aria-label={t('hud.scoreAria', { score: num(score) })}
+        aria-hidden="true"
         className="animate-bump phone:text-[22px] land-short:text-[22px] font-mono text-[30px] leading-none font-extrabold whitespace-nowrap tabular-nums"
       >
-        {/* Full number normally; compact for very large values (earlier on narrow HUDs). The
-            full value is in aria-label above; the result screen always shows it in full. */}
-        <span aria-hidden="true" className="phone:hidden land-short:hidden">
-          {compact(score)}
-        </span>
-        <span aria-hidden="true" className="phone:inline land-short:inline hidden">
-          {compact(score, COMPACT_FROM_NARROW)}
-        </span>
+        {compact(score, narrow ? COMPACT_FROM_NARROW : COMPACT_FROM)}
       </span>
     </span>
   );

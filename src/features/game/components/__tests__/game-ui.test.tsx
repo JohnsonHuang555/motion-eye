@@ -22,7 +22,11 @@ describe('GameHud', () => {
     expect(lives).toHaveAccessibleName('剩餘生命 2/3');
     expect(screen.getByTestId('level')).toHaveTextContent('Lv.7');
     expect(screen.getByTestId('score')).toHaveTextContent('1,250');
-    expect(screen.getByTestId('combo')).toHaveAccessibleName('連續答對 3，倍率 ×1.10');
+    // Screen-reader text (aria-label is not allowed on a generic element — Phase 2B review).
+    expect(screen.getByTestId('combo').querySelector('.sr-only')).toHaveTextContent(
+      '連續答對 3，倍率 ×1.10',
+    );
+    expect(screen.getByTestId('score-full')).toHaveTextContent('分數 1,250');
     act(() => set({ stats: stats({ lives: 1 }) }));
     expect(screen.getByTestId('lives')).toHaveAccessibleName('剩餘生命 1/3，最後一條生命');
     expect(screen.getByText('最後一條')).toBeInTheDocument(); // text, not colour only
@@ -34,9 +38,9 @@ describe('GameHud', () => {
       { stats: stats({ score: 100 }) },
       { previousBest: 500 },
     );
-    expect(screen.getByTestId('hud-best')).toHaveTextContent('個人最高500');
+    expect(screen.getByTestId('hud-best')).toHaveTextContent(/^個人最高500500$/); // sr-only + visible
     act(() => set({ stats: stats({ score: 600 }) }));
-    expect(screen.getByTestId('hud-best')).toHaveTextContent('新紀錄600');
+    expect(screen.getByTestId('hud-best')).toHaveTextContent(/^新紀錄600600$/);
   });
 
   it('exit button has an accessible name and calls back', () => {
