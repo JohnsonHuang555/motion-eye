@@ -356,3 +356,34 @@ describe('Practice pause / resume / finish', () => {
     expect(e.policy.mode).toBe('classic');
   });
 });
+
+describe('Practice summary', () => {
+  it('average response time uses submitted answers only; time-outs are excluded', async () => {
+    const { buildPracticeSummary, validatePracticeSummary } = await import('../practice-summary');
+    const { engine, clock } = setup(practice({ roundLimit: null }));
+    answer(engine, clock, 'correct', 300);
+    answer(engine, clock, 'wrong', 900);
+    answer(engine, clock, 'timeout');
+    const r = engine.finish();
+    if (!r.ok) throw new Error('finish');
+    const s = buildPracticeSummary({
+      result: r.value,
+      answers: engine.answerLog,
+      config: practice(),
+      pausedMs: engine.pausedMs,
+      endedBy: 'player',
+    });
+    expect(s).toMatchObject({
+      rounds: 3,
+      correct: 1,
+      wrong: 1,
+      timeouts: 1,
+      submitted: 2,
+      averageResponseMs: 600,
+      maxStreak: 1,
+    });
+    expect(s.accuracy).toBeCloseTo(1 / 3);
+    expect(validatePracticeSummary(s)).toEqual(s);
+    expect(JSON.stringify(s)).not.toMatch(/"expected"|"content":|"answers"/);
+  });
+});
