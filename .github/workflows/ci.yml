@@ -55,6 +55,27 @@ jobs:
           path: playwright-report/
           retention-days: 14
 
+  cross-browser:
+    name: Cross-browser smoke (Chromium · Firefox · WebKit · mobile emulation)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - run: pnpm test:e2e:cross-browser
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: playwright-report-cross-browser
+          path: playwright-report-cross-browser/
+          retention-days: 14
+
   docker-dev:
     name: Docker dev container (compose)
     runs-on: ubuntu-24.04
