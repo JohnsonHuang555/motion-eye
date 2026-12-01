@@ -160,7 +160,7 @@ export function HowToPlayPage() {
           </p>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[320px] text-sm">
-              <thead className="text-text-3 text-left">
+              <thead className="text-text-2 text-left">
                 <tr>
                   <th className="py-2 font-semibold">{t('how.combo.case')}</th>
                   <th className="py-2 text-right font-semibold">{t('how.combo.mult')}</th>
@@ -194,7 +194,7 @@ export function HowToPlayPage() {
           <p className="text-text-2">{t('how.levels.intro', { ruleset: RULESET_VERSION })}</p>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full min-w-[480px] text-sm" data-testid="difficulty-table">
-              <thead className="text-text-3 text-left">
+              <thead className="text-text-2 text-left">
                 <tr>
                   <th className="py-2 font-semibold">Lv</th>
                   <th className="py-2 font-semibold">{t('how.levels.digits')}</th>
@@ -225,7 +225,7 @@ export function HowToPlayPage() {
               </tbody>
             </table>
           </div>
-          <p className="text-text-3 mt-3 text-[13px]">
+          <p className="text-text-2 mt-3 text-[13px]">
             {t('how.levels.note', { min: sec(MIN_BASE_DURATION_MS) })}
           </p>
         </Sec>

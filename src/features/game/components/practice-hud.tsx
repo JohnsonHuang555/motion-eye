@@ -74,7 +74,7 @@ function HudStat({
 }) {
   return (
     <div className="flex min-w-0 flex-col items-center leading-none">
-      <dt className="text-text-3 phone:text-[10.5px] mb-1 text-xs font-semibold whitespace-nowrap">
+      <dt className="text-text-2 phone:text-[10.5px] mb-1 text-xs font-semibold whitespace-nowrap">
         {label}
       </dt>
       <dd

@@ -154,7 +154,7 @@ function PracticeSetup() {
                     testId={`preset-${p.id}`}
                   >
                     {t(`practice.preset.${p.id}` as MessageKey)}
-                    <span className="text-text-3 font-mono text-xs">
+                    <span className="text-text-2 font-mono text-xs">
                       {t('practice.digitsShort', { n: p.digits })} · {sec(p.baseDurationMs)}
                     </span>
                   </PresetChip>
@@ -176,7 +176,7 @@ function PracticeSetup() {
                 </PresetChip>
               ))}
             </div>
-            <p className="text-text-3 text-[13px]">{t('practice.presetsNote')}</p>
+            <p className="text-text-2 text-[13px]">{t('practice.presetsNote')}</p>
           </section>
 
           <Slider
@@ -275,7 +275,7 @@ function PracticeSetup() {
                 testId="practice-custom-seconds"
               />
             )}
-            <p className="text-text-3 text-[13px]">{t('practice.timerHint')}</p>
+            <p className="text-text-2 text-[13px]">{t('practice.timerHint')}</p>
           </div>
         </form>
 
@@ -311,7 +311,7 @@ function PracticeSetup() {
               </SummaryRow>
             </dl>
             {config.sourceLevel !== null && (
-              <p className="text-text-3 mt-3 text-[13px]">
+              <p className="text-text-2 mt-3 text-[13px]">
                 {t('practice.fromLevel', { level: config.sourceLevel })}
               </p>
             )}
@@ -374,7 +374,7 @@ function SummaryRow({
 }) {
   return (
     <div className={cn('flex flex-col', wide && 'col-span-2')}>
-      <dt className="text-text-3 text-xs">{label}</dt>
+      <dt className="text-text-2 text-xs">{label}</dt>
       <dd className="font-mono font-bold">{children}</dd>
     </div>
   );

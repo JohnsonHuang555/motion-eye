@@ -108,7 +108,7 @@ function ClassicHistory({ records }: { records: readonly GameRecord[] }) {
           </select>
         </label>
       </div>
-      <p className="text-text-3 mt-3 text-[13px]" data-testid="history-count">
+      <p className="text-text-2 mt-3 text-[13px]" data-testid="history-count">
         {t('history.count', {
           shown: num(Math.min(shown, list.length)),
           n: num(list.length),
@@ -127,7 +127,7 @@ function ClassicHistory({ records }: { records: readonly GameRecord[] }) {
             >
               <span className="flex min-w-0 flex-col">
                 <span className="text-sm font-semibold">{dateTime(r.completedAt)}</span>
-                <span className="text-text-3 truncate text-xs">
+                <span className="text-text-2 truncate text-xs">
                   Number Rush · {t('hud.modeClassic')} ·{' '}
                   <span className="font-mono">{r.rulesetVersion}</span>
                 </span>
@@ -141,7 +141,7 @@ function ClassicHistory({ records }: { records: readonly GameRecord[] }) {
                 {r.highestPassedLevel > 0 ? `Lv.${r.highestPassedLevel}` : '—'}
               </HistCell>
               <HistCell label={t('history.col.combo')}>{num(r.maxCombo)}</HistCell>
-              <Icon name="chev" className="text-text-3 hidden size-5 md:block" />
+              <Icon name="chev" className="text-text-2 hidden size-5 md:block" />
             </button>
           </li>
         ))}
@@ -193,7 +193,7 @@ function ClassicHistory({ records }: { records: readonly GameRecord[] }) {
               <Detail label={t('history.col.timeouts')}>{num(detail.timeoutCount)}</Detail>
               <Detail label={t('history.col.duration')}>{duration(detail.gameDurationMs)}</Detail>
             </dl>
-            <p className="text-text-3 mt-3 text-[13px]">{t('history.detail.note')}</p>
+            <p className="text-text-2 mt-3 text-[13px]">{t('history.detail.note')}</p>
           </>
         )}
       </Dialog>
@@ -204,7 +204,7 @@ function ClassicHistory({ records }: { records: readonly GameRecord[] }) {
 function HistCell({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <span className="text-text-2 flex items-baseline gap-1.5 text-sm max-md:col-span-2 max-md:inline-flex">
-      <span className="text-text-3 text-xs md:sr-only">{label}</span>
+      <span className="text-text-2 text-xs md:sr-only">{label}</span>
       <span className="font-mono font-semibold">{children}</span>
     </span>
   );
@@ -213,7 +213,7 @@ function HistCell({ label, children }: { label: string; children: React.ReactNod
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex min-w-0 flex-col">
-      <dt className="text-text-3 text-xs">{label}</dt>
+      <dt className="text-text-2 text-xs">{label}</dt>
       <dd className="font-mono font-semibold break-words">{children}</dd>
     </div>
   );
@@ -254,7 +254,7 @@ function PracticeHistory({
         </h2>
         <Badge tone="blue">{t('practice.notRecorded')}</Badge>
       </div>
-      <p className="text-text-3 mt-1 text-[13px]">
+      <p className="text-text-2 mt-1 text-[13px]">
         {t('history.practice.note', { n: num(sessions.length), max: MAX_PRACTICE_SESSIONS })}
       </p>
       <ul className="mt-3 flex flex-col gap-2">
@@ -266,7 +266,7 @@ function PracticeHistory({
           >
             <span className="flex min-w-0 flex-col">
               <span className="font-semibold">{dateTime(s.completedAt)}</span>
-              <span className="text-text-3 text-xs">
+              <span className="text-text-2 text-xs">
                 {sec(s.config.baseDurationMs)} · {t('practice.digitsShort', { n: s.config.digits })}{' '}
                 · {t(`practice.answer.${s.config.answerMode}`)}
               </span>

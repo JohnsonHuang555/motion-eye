@@ -57,7 +57,7 @@ export function PracticeResult() {
         })}
       </p>
       <p
-        className="text-text-3 mt-2 flex items-center gap-1.5 text-[13px]"
+        className="text-text-2 mt-2 flex items-center gap-1.5 text-[13px]"
         data-testid="practice-save"
       >
         <Icon name="info" className="size-4" />
@@ -138,7 +138,7 @@ export function PracticeResult() {
           {t('common.backHome')}
         </ButtonLink>
       </div>
-      <p className="text-text-3 mt-6 text-[13px]">{t('practice.result.disclaimer')}</p>
+      <p className="text-text-2 mt-6 text-[13px]">{t('practice.result.disclaimer')}</p>
     </section>
   );
 }

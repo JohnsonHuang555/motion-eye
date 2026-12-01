@@ -124,15 +124,15 @@ export function ProfilePage() {
                       key={b.rulesetVersion}
                       className="bg-surface border-border rounded-md border px-3 py-2 text-sm"
                     >
-                      <span className="text-text-3 font-mono">{b.rulesetVersion}</span>{' '}
+                      <span className="text-text-2 font-mono">{b.rulesetVersion}</span>{' '}
                       <b className="font-mono">{num(b.bestScore)}</b>{' '}
-                      <span className="text-text-3">
+                      <span className="text-text-2">
                         {t('profile.gamesCount', { n: num(b.games) })}
                       </span>
                     </li>
                   ))}
                 </ul>
-                <p className="text-text-3 mt-2 text-[13px]">{t('profile.rulesetNote')}</p>
+                <p className="text-text-2 mt-2 text-[13px]">{t('profile.rulesetNote')}</p>
               </div>
             )}
           </section>
@@ -207,7 +207,7 @@ export function ProfilePage() {
                   data-achieved={m.achieved}
                   className={cn(
                     'bg-surface border-border flex items-center gap-3 rounded-md border p-3',
-                    !m.achieved && 'text-text-3',
+                    !m.achieved && 'text-text-2',
                   )}
                 >
                   <span
@@ -225,7 +225,7 @@ export function ProfilePage() {
                       {m.achieved ? t('profile.ms.achieved') : t('profile.ms.notYet')}
                     </span>
                     {m.progress && !m.achieved && (
-                      <span className="text-text-3 block font-mono text-xs">
+                      <span className="text-text-2 block font-mono text-xs">
                         {m.progress.current}/{m.progress.target}
                       </span>
                     )}
@@ -233,7 +233,7 @@ export function ProfilePage() {
                 </li>
               ))}
             </ul>
-            <p className="text-text-3 mt-3 text-[13px]">{t('profile.ms.note')}</p>
+            <p className="text-text-2 mt-3 text-[13px]">{t('profile.ms.note')}</p>
           </section>
         </>
       )}
@@ -321,7 +321,7 @@ function ProgressCharts() {
             })}
           />
         )}
-        <p className="text-text-3 text-[13px]">
+        <p className="text-text-2 text-[13px]">
           {t('profile.chartNote', { n: num(records.length) })}
         </p>
       </div>

@@ -19,7 +19,7 @@ export const zhTW = {
   'nav.ranked': '積分排位',
   'nav.play': '挑戰',
   'nav.currentLanguage': '繁中',
-  'nav.switchLanguage': '切換語言（目前：繁體中文）',
+  'nav.switchLanguage': '繁中：切換語言（目前為繁體中文）',
 
   'common.comingSoon': 'Coming Soon',
   'common.soonShort': '即將推出',

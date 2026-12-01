@@ -26,7 +26,7 @@ export function StatCard({
       >
         {value}
       </dd>
-      {sub && <dd className="text-text-3 m-0 text-[13px]">{sub}</dd>}
+      {sub && <dd className="text-text-2 m-0 text-[13px]">{sub}</dd>}
     </div>
   );
 }

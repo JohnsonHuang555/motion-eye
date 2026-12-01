@@ -60,7 +60,8 @@ test('2–3 mode selection enters Classic; unavailable modes cannot start a game
 }) => {
   const errors = collectErrors(page);
   await page.goto('/play/select');
-  await page.getByTestId('mode-practice').click();
+  // Practice became available in Phase 2C; Time Attack is still an unavailable mode.
+  await page.getByTestId('mode-time').click();
   await expect(page.getByTestId('launch')).toBeDisabled();
   await page.getByTestId('mode-classic').click();
   await page.getByTestId('content-word').click();

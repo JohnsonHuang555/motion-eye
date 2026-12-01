@@ -233,7 +233,7 @@ export function SettingsPage() {
 
         <Group title={t('settings.data')} testId="settings-data">
           <p className="text-text-2 text-sm">{t('settings.data.intro')}</p>
-          <p className="text-text-3 mt-1 text-[13px]" data-testid="settings-data-summary">
+          <p className="text-text-2 mt-1 text-[13px]" data-testid="settings-data-summary">
             {profile
               ? t('settings.data.summary', {
                   games: num(profile.lifetime.totalGames),
@@ -247,7 +247,7 @@ export function SettingsPage() {
               {t('settings.data.export')}
             </Button>
           </div>
-          <p className="text-text-3 mt-2 text-[13px]">{t('settings.data.exportNote')}</p>
+          <p className="text-text-2 mt-2 text-[13px]">{t('settings.data.exportNote')}</p>
           <ul className="mt-5 flex flex-col gap-2">
             {(['classic', 'practice', 'tutorial', 'all'] as const).map((a) => (
               <li
@@ -256,7 +256,7 @@ export function SettingsPage() {
               >
                 <span className="min-w-0 flex-1 text-sm">
                   <b className="block">{t(`settings.data.${a}.title` as MessageKey)}</b>
-                  <span className="text-text-3">{t(`settings.data.${a}.desc` as MessageKey)}</span>
+                  <span className="text-text-2">{t(`settings.data.${a}.desc` as MessageKey)}</span>
                 </span>
                 <Button
                   variant="danger"
@@ -368,7 +368,7 @@ function Row({
       </span>
       <div className="min-w-[180px] flex-1">
         <b className="block text-[15px]">{title}</b>
-        {hint && <span className="text-text-3 text-[13px]">{hint}</span>}
+        {hint && <span className="text-text-2 text-[13px]">{hint}</span>}
       </div>
       <div className="flex max-w-full min-w-0 items-center max-sm:w-full">{children}</div>
     </div>

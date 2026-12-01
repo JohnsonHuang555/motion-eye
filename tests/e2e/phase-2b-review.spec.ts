@@ -122,9 +122,9 @@ test('P1-02 stage is a region; tutorial controls stay reachable; axe finds no vi
   expect(await axe(page, '[data-testid="tutorial"]')).toEqual([]);
   await page.goto('/play?level=1&seed=3');
   await waitForAnswering(page);
-  // Known open item TD-07 (not part of this fix): answer option names spell the digits out
-  // ("選項 1：5 8") for unambiguous reading, which differs from the visible "58".
-  expect(await axe(page, '[data-testid="game"]', ['label-content-name-mismatch'])).toEqual([]);
+  // TD-07 fixed in Phase 2C: the option name now starts with the visible digits, so the
+  // label-content-name-mismatch exception is gone — every axe rule runs.
+  expect(await axe(page, '[data-testid="game"]')).toEqual([]);
 });
 
 test('P2-01 leaving the tutorial mid-flight leaves no errors and no records', async ({ page }) => {

@@ -18,7 +18,7 @@ export const en: Record<MessageKey, string> = {
   'nav.ranked': 'Ranked',
   'nav.play': 'Play',
   'nav.currentLanguage': 'EN',
-  'nav.switchLanguage': 'Switch language (current: English)',
+  'nav.switchLanguage': 'EN: switch language (current: English)',
 
   'common.comingSoon': 'Coming Soon',
   'common.soonShort': 'Soon',

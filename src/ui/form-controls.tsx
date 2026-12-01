@@ -111,7 +111,7 @@ export function Slider({
         className="accent-primary h-11 w-full cursor-pointer"
         style={{ '--p': `${pct}%` } as React.CSSProperties}
       />
-      {hint && <p className="text-text-3 text-[13px]">{hint}</p>}
+      {hint && <p className="text-text-2 text-[13px]">{hint}</p>}
     </div>
   );
 }
