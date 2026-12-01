@@ -1,6 +1,11 @@
 /** Shared test rig: controller + real DOM renderer (jsdom) + manual clock + in-memory storage. */
 import { GameController } from '../application/game-controller';
-import type { GameSnapshot, PracticeSink, StartOptions } from '../application/game-controller';
+import type {
+  GameSnapshot,
+  PracticeSink,
+  RecordSink,
+  StartOptions,
+} from '../application/game-controller';
 import { createDomRenderer } from '../infrastructure/renderer/dom-renderer';
 import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
 import type { StorageLike } from '../infrastructure/storage/local-storage-repository';
@@ -23,7 +28,13 @@ export const fakeMeasure = (el: HTMLElement) => ({
 });
 
 export function createRig(
-  opts: { storage?: StorageLike; frameMs?: number; practiceRepository?: PracticeSink } = {},
+  opts: {
+    storage?: StorageLike;
+    frameMs?: number;
+    practiceRepository?: PracticeSink;
+    /** Overrides the Classic sink (e.g. an asynchronous one — Phase 2D-1). */
+    repository?: RecordSink;
+  } = {},
 ) {
   const clock = new ManualClock();
   const target = document.createElement('div');
@@ -34,7 +45,7 @@ export function createRig(
   let ids = 0;
   const controller = new GameController({
     clock,
-    repository,
+    repository: opts.repository ?? repository,
     getRenderer: () => renderer,
     createSessionId: () => `session-${++ids}`,
     createSeed: () => 4242,

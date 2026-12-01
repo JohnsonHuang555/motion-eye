@@ -677,7 +677,7 @@ export class GameController {
       )
       .then((outcome) => {
         session.saveOutcome = outcome;
-        if (this.session !== session) return; // an old session never updates a newer screen
+        if (this.session !== session) return outcome; // an old session never updates a newer screen
         this.save = outcome;
         this.publish();
         return outcome;
