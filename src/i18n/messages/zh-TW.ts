@@ -403,6 +403,7 @@ export const zhTW = {
   'profile.recovery.unavailable': '瀏覽器目前不允許本機儲存，紀錄無法讀取或保存。',
   'profile.recovery.error': '讀取本機紀錄時發生問題。',
   'profile.recovery.past': '本機紀錄曾於 {date} 自動復原，部分生涯統計可能不完整。',
+  'profile.recovery.pastRepaired': '本機紀錄曾於 {date} 自動修復，生涯統計未受影響。',
   'profile.recovery.pastUnrecoverable':
     '{date} 偵測到無法讀取的本機紀錄，已備份原始資料並重新開始記錄。',
   'profile.recovery.exportHint': '可在設定中匯出目前資料。',

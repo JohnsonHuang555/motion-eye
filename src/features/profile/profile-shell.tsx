@@ -101,7 +101,9 @@ export function RecoveryNotice({ health }: { health: StorageHealth | null }) {
     key =
       health.lastRecovery.state === 'unrecoverable'
         ? 'profile.recovery.pastUnrecoverable'
-        : 'profile.recovery.past';
+        : health.incomplete
+          ? 'profile.recovery.past'
+          : 'profile.recovery.pastRepaired';
     extra = date(health.lastRecovery.at);
   }
   if (!key) return null;

@@ -60,7 +60,7 @@ describe('TD-03 recovery — keeps valid blocks', () => {
     const { s, repo, payload } = seeded();
     const p = payload();
     write(s, { ...p, records: [{ broken: true }, ...p.records] });
-    expect(repo.health()).toEqual({ state: 'ok', lastRecovery: null });
+    expect(repo.health()).toEqual({ state: 'ok', lastRecovery: null, incomplete: false });
     expect(repo.lifetimeStats()).toMatchObject({
       status: 'ok',
       value: { totalGames: 250, bestScore: 99_999 },

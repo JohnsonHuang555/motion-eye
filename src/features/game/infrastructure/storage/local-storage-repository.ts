@@ -53,6 +53,7 @@ import {
   validateRecord,
   validateRulesetBest,
 } from '../../domain/records';
+import { createBackupKey, defaultBackupId, type IdGenerator, isBackupKey } from './backup-key';
 import type {
   GameRecord,
   LifetimeStats,
@@ -84,31 +85,52 @@ export interface QuarantinedEntry {
 export interface RecoveryNote {
   readonly at: number;
   readonly state: 'partial' | 'unrecoverable';
+  /** Union of every issue found by this AND earlier recoveries (never cleared by a later save). */
   readonly issues: readonly RecoveryIssue[];
   readonly backupKey: string;
 }
 
-export type RecoveryIssue =
-  | 'records'
-  | 'lifetimeStats'
-  | 'rulesetBests'
-  | 'ledger'
-  | 'quarantine'
-  | 'meta'
-  | 'stats-mismatch'
-  | 'unreadable';
+export const RECOVERY_ISSUES = [
+  'records',
+  'lifetimeStats',
+  'rulesetBests',
+  'ledger',
+  'quarantine',
+  'meta',
+  /** A stored recovery note could not be validated: what it said is unknown (Review P1-01). */
+  'recovery-note',
+  'stats-mismatch',
+  /** Stored statistics contradict each other in a way that cannot be repaired safely (P1-02). */
+  'stats-conflict',
+  'unreadable',
+] as const;
+export type RecoveryIssue = (typeof RECOVERY_ISSUES)[number];
 
 /** Issues that mean career statistics may be lower than before. */
-const INCOMPLETE_ISSUES: ReadonlySet<RecoveryIssue> = new Set([
+const INCOMPLETE_ISSUES: ReadonlySet<RecoveryIssue> = new Set<RecoveryIssue>([
   'lifetimeStats',
   'rulesetBests',
   'stats-mismatch',
+  'stats-conflict',
+  'recovery-note',
   'unreadable',
   'records',
 ]);
+const isIncomplete = (issues: readonly RecoveryIssue[]) =>
+  issues.some((i) => INCOMPLETE_ISSUES.has(i));
+/** Only these may be "acknowledged" by a (validated) earlier note so they are not re-flagged. */
+const ACKNOWLEDGEABLE: ReadonlySet<RecoveryIssue> = new Set<RecoveryIssue>([
+  'stats-mismatch',
+  'stats-conflict',
+]);
 
 export type StorageHealth =
-  | { readonly state: 'ok'; readonly lastRecovery: RecoveryNote | null }
+  | {
+      readonly state: 'ok';
+      readonly lastRecovery: RecoveryNote | null;
+      /** An earlier recovery may have lost career statistics (kept until local data is cleared). */
+      readonly incomplete: boolean;
+    }
   | {
       readonly state: 'partial' | 'unrecoverable';
       readonly issues: readonly RecoveryIssue[];
@@ -135,6 +157,8 @@ export interface RepositoryOptions {
   readonly getStorage?: () => StorageLike | null;
   readonly appVersion?: string;
   readonly now?: () => number;
+  /** Random part of backup keys (P2-03); injectable for tests. */
+  readonly randomId?: IdGenerator;
 }
 
 type ReadResult =
@@ -163,6 +187,77 @@ function errorKind(err: unknown): StorageErrorKind {
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+/** A JSON object (not an array). */
+const isPlainObject = (v: unknown): v is Record<string, unknown> =>
+  isObject(v) && !Array.isArray(v);
+const MAX_EPOCH_MS = 8.64e15;
+const isEpoch = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= MAX_EPOCH_MS;
+const isSessionId = (v: unknown): v is string =>
+  typeof v === 'string' && v.length > 0 && v.length <= 128;
+const MAX_REASON_LENGTH = 2000;
+const own = (o: Record<string, unknown>, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+
+/** Runtime validation of a stored recovery note (never trusted by type assertion — Review P1-01). */
+export function validateRecoveryNote(v: unknown): RecoveryNote | null {
+  if (!isPlainObject(v)) return null;
+  const { at, state, issues, backupKey } = v;
+  if (!isEpoch(at)) return null;
+  if (state !== 'partial' && state !== 'unrecoverable') return null;
+  if (!Array.isArray(issues) || issues.length > RECOVERY_ISSUES.length) return null;
+  if (!issues.every((i) => (RECOVERY_ISSUES as readonly unknown[]).includes(i))) return null;
+  if (new Set(issues).size !== issues.length) return null;
+  if (!isBackupKey(backupKey, CORRUPTED_BACKUP_PREFIX)) return null;
+  return { at, state, issues: issues as RecoveryIssue[], backupKey };
+}
+
+type Meta = RecordSchemaV2['meta'];
+
+/**
+ * Runtime validation of `meta`. Every field is checked on its own; invalid fields are rebuilt
+ * (`damaged`), a valid recovery note is kept, an invalid one is dropped (`noteDamaged`).
+ */
+export function validateMeta(
+  v: unknown,
+  fallback: { appVersion: string; updatedAt: number },
+): { meta: Meta; damaged: boolean; noteDamaged: boolean } {
+  if (!isPlainObject(v)) return { meta: { ...fallback }, damaged: true, noteDamaged: false };
+  const appOk =
+    typeof v.appVersion === 'string' && v.appVersion.length > 0 && v.appVersion.length <= 64;
+  const updatedOk = isEpoch(v.updatedAt);
+  const migratedOk = !own(v, 'migratedFrom') || v.migratedFrom === 1;
+  let recovery: RecoveryNote | null = null;
+  let noteDamaged = false;
+  if (own(v, 'recovery')) {
+    recovery = validateRecoveryNote(v.recovery);
+    noteDamaged = recovery === null;
+  }
+  const meta: Meta = {
+    appVersion: appOk ? (v.appVersion as string) : fallback.appVersion,
+    updatedAt: updatedOk ? (v.updatedAt as number) : fallback.updatedAt,
+    ...(migratedOk && v.migratedFrom === 1 ? { migratedFrom: 1 as const } : {}),
+    ...(recovery ? { recovery } : {}),
+  };
+  return { meta, damaged: !appOk || !updatedOk || !migratedOk || noteDamaged, noteDamaged };
+}
+
+/** Runtime validation of one quarantine entry. */
+export function validateQuarantinedEntry(v: unknown): QuarantinedEntry | null {
+  if (!isPlainObject(v)) return null;
+  if (typeof v.reason !== 'string' || v.reason.length > MAX_REASON_LENGTH) return null;
+  if (!isEpoch(v.at) || !own(v, 'value')) return null;
+  return { reason: v.reason, at: v.at, value: v.value };
+}
+
+/** The ledger is valid when it is an array of ≤ 1000 unique, well-formed session ids. */
+export function isValidLedger(v: unknown): v is string[] {
+  return (
+    Array.isArray(v) &&
+    v.length <= MAX_LEDGER_IDS &&
+    v.every(isSessionId) &&
+    new Set(v).size === v.length
+  );
+}
 
 export function createLocalStorageRepository(
   optionsOrGetStorage: RepositoryOptions | (() => StorageLike | null) = {},
@@ -174,6 +269,7 @@ export function createLocalStorageRepository(
   const getStorage = options.getStorage ?? defaultStorage;
   const appVersion = options.appVersion ?? '0.0.0';
   const now = options.now ?? (() => Date.now());
+  const randomId = options.randomId ?? defaultBackupId;
 
   const empty = (
     records: readonly GameRecord[] = [],
@@ -263,22 +359,35 @@ export function createLocalStorageRepository(
     issues: ['unreadable'],
   });
 
-  /** Block-by-block validation and recovery of a V2 payload (TD-03). */
+  /**
+   * Block-by-block validation and recovery of a V2 payload (TD-03, Review P1-01 / P1-02).
+   * Every block is runtime-validated; the de-duplicated valid records are the provable lower bound
+   * of the career statistics and of every ruleset best.
+   */
   const readV2 = (parsed: Record<string, unknown>, raw: string, at: number): ReadResult => {
     const issues = new Set<RecoveryIssue>();
-    const meta = isObject(parsed.meta) ? (parsed.meta as RecordSchemaV2['meta']) : null;
-    if (!meta) issues.add('meta');
-    const acknowledged = new Set(meta?.recovery?.issues ?? []);
+    const metaV = validateMeta(parsed.meta, { appVersion, updatedAt: at });
+    if (metaV.damaged) issues.add('meta');
+    if (metaV.noteDamaged) issues.add('recovery-note');
+    const meta = metaV.meta;
+    // Only a VALIDATED note may acknowledge an earlier, already reported inconsistency.
+    const acknowledged = new Set<RecoveryIssue>(
+      (meta.recovery?.issues ?? []).filter((i) => ACKNOWLEDGEABLE.has(i)),
+    );
+    const flag = (issue: RecoveryIssue) => {
+      if (!acknowledged.has(issue)) issues.add(issue);
+    };
 
     // Records: invalid entries are quarantined; a missing block means no records survived.
     const recordsRaw = Array.isArray(parsed.records) ? parsed.records : null;
     if (!recordsRaw) issues.add('records');
     const { valid, quarantined } = sift(recordsRaw ?? [], at);
-    const records = dedupe(valid);
+    const proven = dedupe(valid); // lower bound for every statistic (all valid, unique records)
+    const records = proven.slice(0, MAX_RECORDS); // retention limit
 
-    // Ruleset bests: keep every valid entry; drop invalid ones (rebuilt below if records allow).
+    // Ruleset bests: keep every valid entry; each is lifted to what its surviving records prove.
     const rulesetBests = createRulesetDictionary();
-    if (isObject(parsed.rulesetBests)) {
+    if (isPlainObject(parsed.rulesetBests)) {
       for (const key of Object.keys(parsed.rulesetBests)) {
         const b = validateRulesetBest(
           Object.getOwnPropertyDescriptor(parsed.rulesetBests, key)?.value,
@@ -287,67 +396,80 @@ export function createLocalStorageRepository(
         else issues.add('rulesetBests');
       }
     } else issues.add('rulesetBests');
-    // Every ruleset that still has records must have a best at least as good as those records.
     const byRuleset = new Map<string, GameRecord[]>();
-    for (const r of records)
-      byRuleset.set(r.rulesetVersion, [...(byRuleset.get(r.rulesetVersion) ?? []), r]);
+    for (const r of proven) {
+      const list = byRuleset.get(r.rulesetVersion);
+      if (list) list.push(r);
+      else byRuleset.set(r.rulesetVersion, [r]);
+    }
+    const bySession = new Map(proven.map((r) => [r.sessionId, r]));
     for (const [ruleset, rs] of byRuleset) {
-      const stored = ownEntry(rulesetBests, ruleset);
       const rebuilt = aggregate(rs).rulesetBests[ruleset];
       if (!rebuilt) continue;
+      const stored = ownEntry(rulesetBests, ruleset);
       if (!stored) {
         rulesetBests[ruleset] = rebuilt; // lower bound from surviving records
         issues.add('rulesetBests');
-      } else if (rebuilt.bestScore > stored.bestScore || rebuilt.games > stored.games) {
+      } else if (bestBehind(stored, rebuilt)) {
         rulesetBests[ruleset] = liftBest(stored, rebuilt);
         issues.add('rulesetBests');
       }
     }
-
-    // Lifetime statistics: keep when valid and not behind the surviving records.
-    const lifetimeV = validateLifetimeStats(parsed.lifetimeStats);
-    const fromRecords = aggregate(records).lifetime;
-    let lifetime: LifetimeStats;
-    if (!lifetimeV.ok) {
-      lifetime = liftLifetime(fromRecords, Object.values(rulesetBests));
-      issues.add('lifetimeStats');
-    } else {
-      const stored = lifetimeV.value;
-      const behind =
-        records.length > stored.totalGames || records.some((r) => r.finalScore > stored.bestScore);
-      if (behind) {
-        // Two possibly overlapping histories are never added: take the larger, lift bests with max.
-        const base = fromRecords.totalGames > stored.totalGames ? fromRecords : stored;
-        lifetime = liftLifetime(base, Object.values(rulesetBests), records);
-        issues.add('lifetimeStats');
-      } else lifetime = stored;
+    // A best that names a surviving session must agree with that session's record.
+    for (const best of Object.values(rulesetBests)) {
+      const r = bySession.get(best.bestScoreSessionId);
+      if (
+        r &&
+        (r.rulesetVersion !== best.rulesetVersion ||
+          r.finalScore !== best.bestScore ||
+          r.completedAt !== best.bestScoreAt)
+      )
+        flag('stats-conflict'); // kept as stored: which side is right cannot be proven
     }
-    const bestGames = Object.values(rulesetBests).reduce((n, b) => n + b.games, 0);
-    if (bestGames !== lifetime.totalGames && !acknowledged.has('stats-mismatch'))
-      issues.add('stats-mismatch');
 
-    // Ledger and quarantine: rebuildable / disposable (the raw value stays in the backup).
-    const ledgerOk =
-      Array.isArray(parsed.recentSessionIds) &&
-      parsed.recentSessionIds.every((id) => typeof id === 'string');
-    if (!ledgerOk) issues.add('ledger');
-    const ledger = ledgerOk
-      ? (parsed.recentSessionIds as string[])
-      : records.map((r) => r.sessionId).slice(0, MAX_LEDGER_IDS);
-    const quarantineOk = Array.isArray(parsed.quarantine);
-    if (!quarantineOk) issues.add('quarantine');
+    // Lifetime statistics: valid → lifted to the proven lower bound (never summed).
+    const lifetimeV = validateLifetimeStats(parsed.lifetimeStats);
+    const fromRecords = aggregate(proven).lifetime;
+    const bests = Object.values(rulesetBests);
+    const rec = reconcileLifetime(lifetimeV.ok ? lifetimeV.value : null, fromRecords, bests);
+    if (!lifetimeV.ok || rec.lifted) issues.add('lifetimeStats');
+    if (rec.conflict) flag('stats-conflict');
+    const lifetime = rec.value;
+    const bestGames = bests.reduce((n, b) => n + b.games, 0);
+    if (bestGames !== lifetime.totalGames) flag('stats-mismatch');
+
+    // Ledger: rebuilt from the records plus every still-valid stored id (idempotency kept).
+    let ledger: string[];
+    if (isValidLedger(parsed.recentSessionIds)) ledger = parsed.recentSessionIds;
+    else {
+      issues.add('ledger');
+      const storedIds = Array.isArray(parsed.recentSessionIds)
+        ? parsed.recentSessionIds.filter(isSessionId)
+        : [];
+      ledger = [...new Set([...records.map((r) => r.sessionId), ...storedIds])].slice(
+        0,
+        MAX_LEDGER_IDS,
+      );
+    }
+
+    // Quarantine: valid entries kept, invalid ones dropped (the raw value stays in the backup).
+    const storedQuarantine: QuarantinedEntry[] = [];
+    if (Array.isArray(parsed.quarantine)) {
+      for (const e of parsed.quarantine) {
+        const q = validateQuarantinedEntry(e);
+        if (q) storedQuarantine.push(q);
+        else issues.add('quarantine');
+      }
+    } else issues.add('quarantine');
 
     const data: RecordSchemaV2 = {
       version: 2,
-      meta: meta ?? { appVersion, updatedAt: at },
+      meta,
       records,
       lifetimeStats: lifetime,
       rulesetBests,
       recentSessionIds: ledger,
-      quarantine: [
-        ...(quarantineOk ? (parsed.quarantine as QuarantinedEntry[]) : []),
-        ...quarantined,
-      ],
+      quarantine: [...storedQuarantine, ...quarantined],
     };
     if (issues.size > 0)
       return { kind: 'corrupted', raw, salvage: data, state: 'partial', issues: [...issues] };
@@ -356,6 +478,13 @@ export function createLocalStorageRepository(
       data,
       dirty: quarantined.length > 0 || records.length !== (recordsRaw?.length ?? 0),
     };
+  };
+
+  /** Writes `value` under a fresh backup key and reads it back; `null` if that is not possible. */
+  const backup = (s: StorageLike, prefix: string, value: string): string | null => {
+    const key = createBackupKey(prefix, now(), randomId, (k) => s.getItem(k) !== null);
+    if (key === null) return null;
+    return setVerified(s, key, value) ? key : null;
   };
 
   const setVerified = (s: StorageLike, key: string, value: string): boolean => {
@@ -374,7 +503,7 @@ export function createLocalStorageRepository(
     let quarantine = data.quarantine;
     if (quarantine.length > MAX_QUARANTINE) {
       const overflow = quarantine.slice(0, quarantine.length - MAX_QUARANTINE);
-      if (!setVerified(s, `${QUARANTINE_BACKUP_PREFIX}${now()}`, JSON.stringify(overflow)))
+      if (backup(s, QUARANTINE_BACKUP_PREFIX, JSON.stringify(overflow)) === null)
         return { status: 'failed', error: 'backup-failed' };
       quarantine = quarantine.slice(-MAX_QUARANTINE);
     }
@@ -416,14 +545,23 @@ export function createLocalStorageRepository(
       else if (current.kind === 'corrupted') {
         const s = storage();
         if ('error' in s) return { status: 'failed', error: s.error };
-        const backupKey = `${CORRUPTED_BACKUP_PREFIX}${now()}`;
-        if (!setVerified(s, backupKey, current.raw))
-          return { status: 'failed', error: 'backup-failed' }; // original stays untouched
+        let backupKey: string | null;
+        try {
+          backupKey = backup(s, CORRUPTED_BACKUP_PREFIX, current.raw);
+        } catch {
+          backupKey = null;
+        }
+        if (backupKey === null) return { status: 'failed', error: 'backup-failed' }; // original untouched
+        // Earlier findings are merged, never dropped: a new save does not restore lost history.
+        const previous = current.salvage.meta.recovery?.issues ?? [];
+        const issues = RECOVERY_ISSUES.filter(
+          (i) => previous.includes(i) || current.issues.includes(i),
+        );
         data = {
           ...current.salvage,
           meta: {
             ...current.salvage.meta,
-            recovery: { at: now(), state: current.state, issues: current.issues, backupKey },
+            recovery: { at: now(), state: current.state, issues, backupKey },
           },
         };
       } else return { status: 'failed', error: current.error };
@@ -470,12 +608,19 @@ export function createLocalStorageRepository(
 
     health(): StorageHealth {
       const r = read();
-      if (r.kind === 'ok') return { state: 'ok', lastRecovery: r.data.meta.recovery ?? null };
+      if (r.kind === 'ok') {
+        const note = r.data.meta.recovery ?? null;
+        return {
+          state: 'ok',
+          lastRecovery: note,
+          incomplete: note ? isIncomplete(note.issues) : false,
+        };
+      }
       if (r.kind === 'corrupted')
         return {
           state: r.state,
           issues: r.issues,
-          incomplete: r.issues.some((i) => INCOMPLETE_ISSUES.has(i)),
+          incomplete: isIncomplete([...r.issues, ...(r.salvage.meta.recovery?.issues ?? [])]),
         };
       if (r.error === 'unknown-version') return { state: 'unsupported', error: r.error };
       if (r.error === 'unavailable') return { state: 'unavailable', error: r.error };
@@ -484,7 +629,19 @@ export function createLocalStorageRepository(
   };
 }
 
-/** A stored best lifted by a surviving record (max only — never a sum). */
+/** `true` when the surviving records prove more than the stored best on ANY field. */
+function bestBehind(stored: RulesetBest, rebuilt: RulesetBest): boolean {
+  return (
+    rebuilt.games > stored.games ||
+    rebuilt.bestScore > stored.bestScore ||
+    rebuilt.highestPassedLevel > stored.highestPassedLevel ||
+    rebuilt.maxCombo > stored.maxCombo ||
+    minNullable(stored.fastestSuccessfulBaseDurationMs, rebuilt.fastestSuccessfulBaseDurationMs) !==
+      stored.fastestSuccessfulBaseDurationMs
+  );
+}
+
+/** A stored best lifted by its surviving records (max / min per field — never a sum). */
 function liftBest(stored: RulesetBest, rebuilt: RulesetBest): RulesetBest {
   const better = rebuilt.bestScore > stored.bestScore;
   return {
@@ -503,37 +660,71 @@ function liftBest(stored: RulesetBest, rebuilt: RulesetBest): RulesetBest {
 }
 
 /**
- * Lifetime totals lifted to cover what the surviving data proves (best score, level, fastest time,
- * games): `max` / `min` per value, never a sum. Values that would break the statistics' invariants
- * (e.g. a max combo above the known correct answers) are left as they are.
+ * Cross-block consistency of the career statistics (Review P1-02).
+ *
+ * `stored` (if valid) and `proven` (aggregated from the de-duplicated surviving records) are both
+ * LOWER bounds of the true career; they may overlap, so they are never added:
+ *   · counters (games, correct, wrong, timeouts, playtime) → the larger of the two, per counter;
+ *     `totalAnswered` is not taken from either side but kept equal to correct + wrong (definition);
+ *   · best values → max (score, level, combo) / min (fastest); dates → earliest first, latest last;
+ *   · ruleset bests lift the best values only (their game counts are compared separately).
+ * With two self-consistent inputs this keeps every invariant (timeout ≤ wrong, combo ≤ correct …).
+ * A best value that the counters cannot hold (e.g. a ruleset combo above every known correct answer)
+ * is NOT forced in — the stored value is kept and `conflict` is reported. The result is re-validated;
+ * if it ever failed validation the stored value would be kept unchanged (conflict).
  */
-function liftLifetime(
-  base: LifetimeStats,
+export function reconcileLifetime(
+  stored: LifetimeStats | null,
+  proven: LifetimeStats,
   bests: readonly RulesetBest[],
-  records: readonly GameRecord[] = [],
-): LifetimeStats {
-  let bestScore = base.bestScore;
-  let highest = base.highestPassedLevel;
-  let combo = base.maxCombo;
-  let fastest = base.fastestSuccessfulBaseDurationMs;
-  for (const x of [...bests, ...records]) {
-    bestScore = Math.max(bestScore, 'bestScore' in x ? x.bestScore : x.finalScore);
-    highest = Math.max(highest, x.highestPassedLevel);
-    if (x.maxCombo <= base.totalCorrect) combo = Math.max(combo, x.maxCombo);
-    if (base.totalCorrect > 0) fastest = minNullable(fastest, x.fastestSuccessfulBaseDurationMs);
+): { value: LifetimeStats; lifted: boolean; conflict: boolean } {
+  const base = stored ?? proven;
+  const other = stored ? proven : base;
+  const games = Math.max(base.totalGames, other.totalGames);
+  if (games === 0) return { value: base, lifted: false, conflict: false }; // nothing proven
+  const correct = Math.max(base.totalCorrect, other.totalCorrect);
+  const wrong = Math.max(base.totalWrong, other.totalWrong);
+  let conflict = false;
+  let combo = Math.max(base.maxCombo, other.maxCombo);
+  let fastest = minNullable(
+    base.fastestSuccessfulBaseDurationMs,
+    other.fastestSuccessfulBaseDurationMs,
+  );
+  let bestScore = Math.max(base.bestScore, other.bestScore);
+  let highest = Math.max(base.highestPassedLevel, other.highestPassedLevel);
+  for (const b of bests) {
+    bestScore = Math.max(bestScore, b.bestScore);
+    highest = Math.max(highest, b.highestPassedLevel);
+    if (b.maxCombo <= correct) combo = Math.max(combo, b.maxCombo);
+    else conflict = true;
+    if (b.fastestSuccessfulBaseDurationMs !== null) {
+      if (correct > 0) fastest = minNullable(fastest, b.fastestSuccessfulBaseDurationMs);
+      else conflict = true;
+    }
   }
-  if (base.totalGames === 0) return base; // nothing proven about career totals
-  return {
-    ...base,
+  const value: LifetimeStats = {
+    totalGames: games,
+    totalCorrect: correct,
+    totalWrong: wrong,
+    totalTimeout: Math.max(base.totalTimeout, other.totalTimeout),
+    totalAnswered: correct + wrong,
+    totalPlaytimeMs: Math.max(base.totalPlaytimeMs, other.totalPlaytimeMs),
     bestScore,
     highestPassedLevel: highest,
     maxCombo: combo,
     fastestSuccessfulBaseDurationMs: fastest,
+    firstCompletedAt: minNullable(base.firstCompletedAt, other.firstCompletedAt),
+    lastCompletedAt: maxNullable(base.lastCompletedAt, other.lastCompletedAt),
   };
+  if (!validateLifetimeStats(value).ok) return { value: base, lifted: false, conflict: true };
+  const lifted = (Object.keys(value) as (keyof LifetimeStats)[]).some((k) => value[k] !== base[k]);
+  return { value, lifted, conflict };
 }
 
 const minNullable = (a: number | null, b: number | null) =>
   a === null ? b : b === null ? a : Math.min(a, b);
+const maxNullable = (a: number | null, b: number | null) =>
+  a === null ? b : b === null ? a : Math.max(a, b);
 
 /** Keeps the first occurrence of each session id (input is newest first). */
 function dedupe(records: readonly GameRecord[]): GameRecord[] {

@@ -423,6 +423,8 @@ export const en: Record<MessageKey, string> = {
   'profile.recovery.error': 'There was a problem reading your local records.',
   'profile.recovery.past':
     'Your local records were recovered automatically on {date}; some career stats may be incomplete.',
+  'profile.recovery.pastRepaired':
+    'Your local records were repaired automatically on {date}; no career stats were lost.',
   'profile.recovery.pastUnrecoverable':
     'On {date} unreadable local records were found; the original was backed up and recording started again.',
   'profile.recovery.exportHint': 'You can export your current data in Settings.',
