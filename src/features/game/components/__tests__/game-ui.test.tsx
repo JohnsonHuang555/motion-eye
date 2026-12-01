@@ -108,11 +108,25 @@ describe('Mode switch notice (Lv.6 → Lv.7)', () => {
     renderGameUi(<ReadyOverlay />, {
       phase: 'READY',
       modeSwitchNotice: true,
+      readyStage: 'notice',
       question: inputQuestion(3, { level: 7 }),
     });
     const n = screen.getByTestId('mode-switch-notice');
     expect(n).toHaveTextContent('作答方式切換：改為自行輸入');
     expect(n).toHaveTextContent('3 位數字，作答時間 8 秒');
+  });
+});
+
+describe('Mode switch notice → fixation (TD-04)', () => {
+  it('after the notice, READY shows the ordinary fixation screen (notice gone)', () => {
+    renderGameUi(<ReadyOverlay />, {
+      phase: 'READY',
+      modeSwitchNotice: true,
+      readyStage: 'fixation',
+      question: inputQuestion(3, { level: 7 }),
+    });
+    expect(screen.queryByTestId('mode-switch-notice')).toBeNull();
+    expect(screen.getByText('輸入作答 · 3 位數')).toBeInTheDocument();
   });
 });
 

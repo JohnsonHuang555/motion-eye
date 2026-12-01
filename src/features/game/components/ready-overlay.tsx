@@ -11,7 +11,7 @@ import { useGameSnapshot } from './game-context';
 
 export function ReadyOverlay() {
   const { t } = useI18n();
-  const notice = useGameSnapshot((s) => s.phase === 'READY' && s.modeSwitchNotice);
+  const notice = useGameSnapshot((s) => s.readyStage === 'notice');
   const question = useGameSnapshot((s) => (s.phase === 'READY' ? s.question : null));
   if (!question) return null;
   if (!notice)

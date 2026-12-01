@@ -30,7 +30,7 @@ export function GameStage() {
   const layerRef = useRef<HTMLDivElement>(null);
   const targetRef = useRef<HTMLDivElement>(null);
   const phase = useGameSnapshot((s) => s.phase);
-  const showFixation = useGameSnapshot((s) => s.phase === 'READY' && !s.modeSwitchNotice);
+  const showFixation = useGameSnapshot((s) => s.readyStage === 'fixation');
 
   useEffect(() => {
     const target = targetRef.current;

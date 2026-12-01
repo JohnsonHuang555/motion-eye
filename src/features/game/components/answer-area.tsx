@@ -13,7 +13,7 @@ export function AnswerArea() {
   const { t } = useI18n();
   const phase = useGameSnapshot((s) => s.phase);
   const question = useGameSnapshot((s) => s.question);
-  const notice = useGameSnapshot((s) => s.modeSwitchNotice);
+  const notice = useGameSnapshot((s) => s.readyStage === 'notice');
   const showAnswers = (phase === 'ANSWERING' || phase === 'FEEDBACK') && question !== null;
 
   let idle: [IconName, string] = ['eye', t('idle.ready')];
