@@ -1,6 +1,7 @@
 /**
  * Catalogue of recognition contents × challenge modes (Prototype V1.1 Page 02).
- * Only Number Rush + Classic is playable in Phase 2B; everything else is an entry point only.
+ * Playable: Number Rush + Classic (Phase 2A/2B) and Number Rush + Practice (Phase 2C); everything
+ * else is an entry point only.
  */
 import type { IconName } from '@/ui/icons';
 
@@ -30,17 +31,18 @@ export const CONTENT_TYPES: readonly ContentType[] = [
 
 export const CHALLENGE_MODES: readonly ChallengeMode[] = [
   { id: 'classic', icon: 'eye', available: true, plannedPhase: '2A' },
-  { id: 'practice', icon: 'target', available: false, plannedPhase: '2C' },
+  { id: 'practice', icon: 'target', available: true, plannedPhase: '2C' },
   { id: 'time', icon: 'timer', available: false, plannedPhase: '4' },
   { id: 'survival', icon: 'infinity', available: false, plannedPhase: '4' },
   { id: 'daily', icon: 'sun', available: false, plannedPhase: '5' },
 ];
 
-/** The only playable combination maps to the existing Classic route. */
+/** Playable combinations: Classic → /play, Practice → its setup page. */
 export function launchHref(content: ContentId, mode: ChallengeId): string | null {
   const c = CONTENT_TYPES.find((x) => x.id === content);
   const m = CHALLENGE_MODES.find((x) => x.id === mode);
-  return c?.available && m?.available && content === 'number' && mode === 'classic'
-    ? '/play'
-    : null;
+  if (!c?.available || !m?.available || content !== 'number') return null;
+  if (mode === 'classic') return '/play';
+  if (mode === 'practice') return '/practice';
+  return null;
 }

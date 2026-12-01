@@ -14,6 +14,7 @@ import { Icon } from '@/ui/icons';
 import { StatCard } from '@/ui/stat-card';
 import { Toast } from '@/ui/toast';
 import type { SaveStatus } from '../application/game-controller';
+import { prefersReducedMotion } from '@/features/settings/settings-store';
 import { mayHandleShortcut } from '../hooks/keyboard-policy';
 import { buildResultModel } from '../presentation/result-model';
 import { useGame, useGameSnapshot, usePresentation } from './game-context';
@@ -220,7 +221,7 @@ function CountUp({ value }: { value: number }) {
   const ref = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const el = ref.current;
-    if (!el || value <= 0 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!el || value <= 0 || prefersReducedMotion()) return;
     let raf = 0;
     const t0 = performance.now();
     const D = 900;

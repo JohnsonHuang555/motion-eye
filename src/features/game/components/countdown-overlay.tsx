@@ -7,6 +7,8 @@ export function CountdownOverlay() {
   const { t } = useI18n();
   const countdown = useGameSnapshot((s) => (s.phase === 'COUNTDOWN' ? s.countdown : null));
   const level = useGameSnapshot((s) => s.stats?.level ?? 1);
+  // Practice has a fixed difficulty: no Classic label and no level (Review regression check).
+  const practice = useGameSnapshot((s) => s.mode === 'practice');
   if (countdown === null) return null;
   return (
     <div
@@ -14,12 +16,17 @@ export function CountdownOverlay() {
       role="status"
     >
       <div className="flex flex-col items-center gap-[clamp(6px,1.6cqi,16px)] px-3">
-        <div className="text-text-2 text-[clamp(14px,2.4cqi,24px)] font-bold">
-          Number Rush · {t('hud.modeClassic')}
+        <div
+          className="text-text-2 text-[clamp(14px,2.4cqi,24px)] font-bold"
+          data-testid="countdown-mode"
+        >
+          Number Rush · {practice ? t('practice.title') : t('hud.modeClassic')}
         </div>
-        <div className="text-secondary font-mono text-[clamp(16px,3cqi,30px)] leading-none font-extrabold">
-          Lv.{level}
-        </div>
+        {!practice && (
+          <div className="text-secondary font-mono text-[clamp(16px,3cqi,30px)] leading-none font-extrabold">
+            Lv.{level}
+          </div>
+        )}
         <span className="sr-only">{t('countdown.aria', { n: countdown })}</span>
         <div
           key={countdown}

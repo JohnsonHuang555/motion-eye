@@ -4,9 +4,14 @@
 A number flies across the screen once; answer after it has completely left. Every two correct answers
 raise your level, with progressively harder challenges. _Not a medical vision test._
 
-> **Phase 2B — prototype UI/UX.** Home, mode selection, an interactive tutorial and the full game
-> screen of Prototype V1.1 on top of the Phase 2A engine, in Traditional Chinese and English, for
-> desktop, phones (portrait) and short landscape screens.
+> **Phase 2C — complete offline MVP.** Classic, configurable Practice (with pause), Profile, History,
+> progress charts, Settings (sound, haptics, motion, contrast), local data export / clear and How to
+> Play — in Traditional Chinese and English, for desktop, phones and short landscape screens. No accounts:
+> all data stays in this browser and is unverified.
+
+| Practice                                                             | Profile                                                             | Settings                                                    |
+| -------------------------------------------------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------- |
+| ![practice](docs/screenshots/phase-2c/desktop-practice-settings.png) | ![profile](docs/screenshots/phase-2c/desktop-profile-with-data.png) | ![settings](docs/screenshots/phase-2c/desktop-settings.png) |
 
 | Home                                                | Game (desktop)                                                 | 8 digits (phone)                                                        | Result                                                         |
 | --------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -14,12 +19,18 @@ raise your level, with progressively harder challenges. _Not a medical vision te
 
 ## Pages
 
-| Route          | What                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------ |
-| `/`            | Home: hero with live speed track, personal best (current ruleset), modes, how it works, Coming Soon features |
-| `/play/select` | Choose content × challenge mode (Number Rush · Classic is open; others are Coming Soon)                      |
-| `/tutorial`    | ~30 s interactive tutorial — never recorded                                                                  |
-| `/play`        | Number Rush · Classic run (also reachable directly)                                                          |
+| Route            | What                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ |
+| `/`              | Home: hero with live speed track, personal best (current ruleset), modes, how it works, Coming Soon features |
+| `/play/select`   | Choose content × challenge mode (Number Rush · Classic is open; others are Coming Soon)                      |
+| `/tutorial`      | ~30 s interactive tutorial — never recorded                                                                  |
+| `/play`          | Number Rush · Classic run (also reachable directly)                                                          |
+| `/practice`      | Practice setup (speed, digits, direction, height, answer mode, timer, rounds, presets)                       |
+| `/practice/play` | Practice session: practice HUD, pause / resume, practice result                                              |
+| `/profile`       | Guest profile: bests per ruleset, career stats, progress charts, milestones                                  |
+| `/history`       | Classic history (sort, ruleset filter, details); `?view=practice` for practice history                       |
+| `/settings`      | Language, sound, volume, haptics, reduced motion, high contrast, local data export / clear                   |
+| `/how-to-play`   | Full rules, scoring formula, difficulty table (read from the game configuration)                             |
 
 ## Current features
 
@@ -36,6 +47,9 @@ raise your level, with progressively harder challenges. _Not a medical vision te
   versioned payload, V1 migration, validation, verified backups before any recovery.
 - Interruptions: exit (confirmation never pauses the run), tab hidden, stage resize/rotation, route change, renderer errors.
 - Development-only Game Debug Panel (excluded from production bundles).
+- Practice mode on the same engine (Mode Policy), never written to Classic records — see
+  `docs/PRACTICE_MODE_SPEC.md`. Local data keys, export format, clearing and recovery —
+  `docs/LOCAL_DATA_SPEC.md`. Competitive integrity plan — `docs/ANTI_CHEAT_SPEC.md`.
 
 ## Docker development (recommended — no Node.js or pnpm on the host)
 
@@ -80,6 +94,13 @@ pnpm exec playwright install --with-deps chromium && pnpm test:e2e
 ```
 
 Offline/system Chrome for E2E: `PW_CHROMIUM_EXECUTABLE=/path/to/chrome pnpm test:e2e`.
+
+Screenshots (production build with the test harness; captures, not approved baselines):
+
+```bash
+pnpm screenshots       # Phase 2B + review + Phase 2C → docs/screenshots/phase-2b*, phase-2c
+pnpm screenshots:2c    # Phase 2C only → docs/screenshots/phase-2c
+```
 
 ## Project structure
 

@@ -63,7 +63,7 @@ describe('Answer area', () => {
     const group = screen.getByRole('group', { name: '四個選項' });
     expect(within(group).getAllByRole('button')).toHaveLength(4);
     expect(screen.queryByText('正確答案')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '選項 2：8 5' }));
+    fireEvent.click(screen.getByRole('button', { name: '85，8 5，選項 2' }));
     expect(commands.submitChoice).toHaveBeenCalledWith('85');
   });
 

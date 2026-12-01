@@ -22,10 +22,20 @@ interface NavItem {
 const ITEMS: readonly NavItem[] = [
   { label: 'nav.home', icon: 'home', href: '/' },
   { label: 'nav.modes', icon: 'grid', href: '/play/select' },
-  { label: 'nav.tutorial', icon: 'help', href: '/tutorial' },
+  { label: 'nav.practice', icon: 'target', href: '/practice' },
+  { label: 'nav.profile', icon: 'user', href: '/profile' },
+  { label: 'nav.howTo', icon: 'help', href: '/how-to-play' },
   { label: 'nav.leaderboard', icon: 'board' },
   { label: 'nav.ranked', icon: 'ranked' },
 ];
+
+/** A section is "current" for its own route and its sub-routes (e.g. /history under Profile). */
+const isCurrent = (path: string, href: string) =>
+  href === '/'
+    ? path === '/'
+    : path === href ||
+      path.startsWith(`${href}/`) ||
+      (href === '/profile' && path.startsWith('/history'));
 
 export function SiteHeader() {
   const { t } = useI18n();
@@ -41,7 +51,7 @@ export function SiteHeader() {
                 <Link
                   key={item.label}
                   href={item.href}
-                  aria-current={path === item.href ? 'page' : undefined}
+                  aria-current={isCurrent(path, item.href) ? 'page' : undefined}
                   className={cn(
                     'text-text-2 can-hover:hover:bg-surface can-hover:hover:text-text relative inline-flex h-10 items-center rounded-sm px-3 text-[14.5px] font-semibold whitespace-nowrap no-underline',
                     'aria-[current=page]:text-text aria-[current=page]:after:bg-primary aria-[current=page]:after:absolute aria-[current=page]:after:inset-x-3 aria-[current=page]:after:-bottom-3 aria-[current=page]:after:h-0.5 aria-[current=page]:after:rounded-full',
@@ -53,7 +63,7 @@ export function SiteHeader() {
                 <span
                   key={item.label}
                   aria-disabled="true"
-                  className="text-text-3 inline-flex h-10 items-center gap-1.5 px-3 text-[14.5px] font-semibold whitespace-nowrap"
+                  className="text-text-3 hidden h-10 items-center gap-1.5 px-3 text-[14.5px] font-semibold whitespace-nowrap xl:inline-flex"
                 >
                   {t(item.label)}
                   <span className="text-warning text-[10.5px] font-bold">
@@ -63,8 +73,18 @@ export function SiteHeader() {
               ),
             )}
           </nav>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-1">
             <LanguageSwitcher />
+            <Link
+              href="/settings"
+              aria-label={t('nav.settings')}
+              title={t('nav.settings')}
+              aria-current={isCurrent(path, '/settings') ? 'page' : undefined}
+              data-testid="nav-settings"
+              className="text-text-2 can-hover:hover:bg-surface can-hover:hover:text-text aria-[current=page]:text-primary inline-grid size-11 place-items-center rounded-sm"
+            >
+              <Icon name="gear" className="size-[22px]" />
+            </Link>
           </div>
         </div>
       </header>
@@ -72,7 +92,7 @@ export function SiteHeader() {
         aria-label={t('nav.label')}
         className="bg-bg/98 border-border fixed inset-x-0 bottom-0 z-(--z-nav) grid h-[calc(64px+var(--safe-bottom))] grid-cols-5 border-t px-1 pb-(--safe-bottom) md:hidden"
       >
-        {[ITEMS[0]!, ITEMS[1]!, null, ITEMS[2]!, ITEMS[3]!].map((item) =>
+        {[ITEMS[0]!, ITEMS[2]!, null, ITEMS[3]!, ITEMS[4]!].map((item) =>
           item === null ? (
             <Link
               key="play"
@@ -88,7 +108,7 @@ export function SiteHeader() {
             <Link
               key={item.label}
               href={item.href}
-              aria-current={path === item.href ? 'page' : undefined}
+              aria-current={isCurrent(path, item.href) ? 'page' : undefined}
               className="text-text-3 aria-[current=page]:text-primary flex min-h-12 flex-col items-center justify-center gap-[3px] text-[11.5px] font-semibold no-underline"
             >
               <Icon name={item.icon} className="size-6" />

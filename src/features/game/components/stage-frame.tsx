@@ -30,6 +30,7 @@ export function StageFrame({
     <section
       ref={frameRef}
       data-testid="stage"
+      data-stage-standard=""
       data-phase={phase}
       aria-label={label}
       className="border-border-2 bg-stage phone:w-full phone:rounded-[14px] @container/stage relative aspect-[5/3] w-[min(100cqw,calc(100cqh*5/3))] overflow-hidden rounded-[18px] border"

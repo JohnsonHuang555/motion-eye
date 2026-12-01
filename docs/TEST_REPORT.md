@@ -1,7 +1,7 @@
-# Test Report — Phase 2B (prototype UI/UX)
+# Test Report — Phase 2C review fixes · Phase 2C · Phase 2B history below
 
 - **Date:** 2026-12-01
-- **Branch / PR:** `feat/phase-2b-game-ui` · PR #2
+- **Branch / PR:** `feat/phase-2c-offline-mvp` · PR #3 (earlier sections: PR #2)
 - **Environments:**
   - Agent container: Node.js 22.23.5, pnpm 10.34.9, system Chrome. Docker is available but cannot
     reach the registry.
@@ -11,7 +11,69 @@
   - **FAIL** = executed and failed
   - **NOT RUN** = not executed (never reported as PASS)
 
-## Phase 2B review fixes (latest)
+## Phase 2C review fixes (latest)
+
+Details per issue and pre-fix evidence: `docs/PHASE_2C_REVIEW_FIXES.md`.
+
+| Check                                                                                | Where                   | Result                                                                                                                                               |
+| ------------------------------------------------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`                                                     | local + CI              | **PASS**                                                                                                                                             |
+| `pnpm format:check` / `pnpm lint` / `pnpm typecheck`                                 | local + CI              | **PASS**                                                                                                                                             |
+| `pnpm test` — 548 tests in 40 files (435 before + 113 new)                           | local + CI + Docker dev | **PASS 548 / 548**                                                                                                                                   |
+| P1 reproduction on the review commit `3a0238d`                                       | local                   | **FAIL as expected**: storage 45 / 52, practice lifecycle 8 / 31 (incl. 2 renderer), P2-01 4 / 8                                                     |
+| `pnpm test:quality` — 21,000 sets                                                    | local                   | **PASS** — R1–R4 0, R5 99.71 %, fallbacks 0                                                                                                          |
+| `pnpm build` (no harness)                                                            | local + CI              | **PASS** — 12 routes; `/dev/layout-fixture` 404; no debug panel / fixture / seed code in `.next/static`                                              |
+| `pnpm test:e2e` — 60 specs (54 before + 6 review)                                    | local + CI + Docker E2E | **PASS 60 / 60** (first full run: 59 / 60 — Phase 2B "21–22" phase-sampling assertion; passed 5 / 5 on repeat and in the full rerun; test unchanged) |
+| axe-core (existing scenarios)                                                        | E2E                     | **PASS** — 0 violations                                                                                                                              |
+| `pnpm screenshots` — Phase 2B + 2B review + 2C + 13 review captures                  | local                   | **PASS 17 / 17 capture tests**; images whose content changed were committed, random-content ones kept                                                |
+| Docker dev / prod / E2E jobs                                                         | GitHub Actions          | see the PR (run on the final commit)                                                                                                                 |
+| Real iOS / Android, WebKit, Firefox, real screen readers, real vibration / iOS audio | —                       | **NOT RUN**                                                                                                                                          |
+
+New test files: `storage-review-fixes.test.ts` (52), `practice-async-lifecycle.test.ts` (21),
+`local-data-review.test.ts` (20), `review-ui.test.tsx` (16), `countdown-mode.test.tsx` (2);
+`target-font.test.ts` +2. Changed by intent: `storage-recovery.test.ts` (`health()` gained
+`incomplete`), `local-data.test.ts` (export outcome wrapper, file name, backup key format),
+`phase-2c.spec.ts` (export file name; score sort starts with the current ruleset).
+E2E `phase-2c-review.spec.ts` (6): rapid pause / resume · practice data clear without reload ·
+partial export · failed export · cross-ruleset notice · damaged metadata + lagging stats.
+The final i18n copy change ("export game data" instead of "export a backup" in two notices) came after
+the local E2E run; it is covered by CI on the final commit.
+
+## Phase 2C — complete offline MVP
+
+Branch `feat/phase-2c-offline-mvp`. Details: `docs/PHASE_2C_IMPLEMENTATION.md`.
+
+| Check                                                                                                                                                            | Where                   | Result                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`                                                                                                                                 | local + CI              | **PASS**                                                                                          |
+| `pnpm format:check` / `pnpm lint` / `pnpm typecheck`                                                                                                             | local + CI              | **PASS**                                                                                          |
+| `pnpm test` — 435 tests in 35 files (322 before + 113 new / changed-scope)                                                                                       | local + CI + Docker dev | **PASS 435 / 435**                                                                                |
+| `pnpm test:quality` — 21,000 sets                                                                                                                                | local                   | **PASS** — R1–R4 0, R5 99.71 %, fallbacks 0                                                       |
+| Practice choice options at 2–8 digits (R1–R4)                                                                                                                    | unit                    | **PASS** (60 questions per length)                                                                |
+| `pnpm build` (no harness)                                                                                                                                        | local + CI              | **PASS** — 12 routes; `/dev/layout-fixture` 404; debug panel / fixture code not in `.next/static` |
+| `pnpm test:e2e` — 54 specs (38 before + 16 Phase 2C)                                                                                                             | local + CI + Docker E2E | **PASS 54 / 54**                                                                                  |
+| axe-core in Chromium: `/practice`, `/profile`, `/history`, `/history?view=practice`, `/settings`, `/how-to-play`, `/tutorial`, `/play` (TD-07 exception removed) | E2E                     | **PASS** — 0 violations                                                                           |
+| `pnpm screenshots` — 34 Phase 2B + 12 review + 29 Phase 2C                                                                                                       | local                   | **PASS** (captures, not approved baselines)                                                       |
+| Docker dev / prod / E2E jobs                                                                                                                                     | GitHub Actions          | see the PR (run on the final commit)                                                              |
+| Real iOS / Android, WebKit, Firefox, real screen readers, real vibration / iOS audio                                                                             | —                       | **NOT RUN**                                                                                       |
+
+New unit / component test files: `practice.test.ts` (37), `practice-controller.test.ts` (11),
+`storage-recovery.test.ts` (12), `local-data.test.ts` (18), `settings-runtime.test.ts` (12),
+`profile.test.tsx` (14); `tutorial-lifecycle.test.tsx` +9 (keyboard policy, cancellable wait).
+Changed by intent (Practice became available; TD-07 names): `modes.test.ts`, `site-ui.test.tsx`
+(future features 4 → 3, Practice live), option-name lookups in 4 files, `translate.test.ts`.
+
+E2E `phase-2c.spec.ts` (16): home / selection → Practice · custom speed & digits + choice ·
+typed + no time limit · pause / resume · 10-round result + isolation from official records ·
+unlimited + end + again · Classic → Profile / History update · history sort / filter / detail +
+progress charts · settings persistence, language, sound, reduced motion, contrast · high contrast never
+changes the stage · export JSON + scoped clear with confirmation and UI sync · held Enter on a keypad key ·
+axe on new pages · How to Play from configuration · @mobile 8-digit practice + pause button · @mobile
+Profile / History / Settings / Practice / How to Play without horizontal overflow.
+Changed: `phase-2b.spec.ts` (unavailable-mode example Practice → Time Attack),
+`phase-2b-review.spec.ts` (axe exception removed).
+
+## Phase 2B review fixes
 
 Details per issue: `docs/PHASE_2B_REVIEW_FIXES.md`.
 

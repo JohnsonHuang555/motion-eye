@@ -9,6 +9,7 @@ import { useEffect, useRef } from 'react';
 import { getDifficulty } from '@/features/game/domain/difficulty';
 import { generateNumberContent } from '@/features/game/domain/question-generator';
 import { createRandom } from '@/features/game/domain/random';
+import { prefersReducedMotion } from '@/features/settings/settings-store';
 import { useI18n } from '@/i18n/i18n-provider';
 import { randomUint32 } from '@/lib/ids';
 
@@ -23,7 +24,12 @@ export function SpeedTrack() {
     const root = lanesRef.current;
     if (!root) return;
     const random = createRandom(randomUint32()); // decorative; independent of game sessions
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+    // UI decoration: follows the reduced-motion setting (system preference always wins).
+    const reduce = {
+      get matches() {
+        return prefersReducedMotion();
+      },
+    };
     const lanes = [...root.querySelectorAll<HTMLElement>('[data-lane]')].map((el, i) => {
       const spec = getDifficulty(Number(el.dataset.lane));
       const run = el.querySelector<HTMLElement>('[data-run]')!;

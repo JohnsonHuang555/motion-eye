@@ -1,4 +1,4 @@
-# Technical Specification — Phase 2A
+# Technical Specification — Phase 2A–2C
 
 ## 1. Stack
 
@@ -219,19 +219,19 @@ maxCombo, fastest base duration — per ruleset. Pure rules live in `domain/reco
 Three versions are kept apart: **schema** (`version`), **ruleset** (`rulesetVersion` on each record and
 best) and **app** (`meta.appVersion`). Record validation is structural and ruleset-agnostic.
 
-| Situation                                                 | Behaviour                                                                                                                                                                                                                                                                              |
-| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Normal save                                               | record prepended (≤ 200), lifetime + ruleset best updated, id added to the ledger                                                                                                                                                                                                      |
-| Best record pruned from `records`                         | lifetime/ruleset bests unaffected                                                                                                                                                                                                                                                      |
-| Duplicate session id (recent records or ledger)           | `duplicate`, nothing counted                                                                                                                                                                                                                                                           |
-| Debug session                                             | `skipped-debug`, nothing written                                                                                                                                                                                                                                                       |
-| Interrupted session                                       | never offered to the repository                                                                                                                                                                                                                                                        |
-| V1 payload                                                | migrated in memory: valid records kept, statistics rebuilt from them (deduplicated), invalid entries quarantined; persisted by the next successful save. A failed write leaves V1 untouched. Records V1 had already pruned cannot be recovered — totals only cover what still existed. |
-| Invalid entries inside a V2 payload                       | moved to `quarantine` on the next save (overflow > 50 is first copied to `motion-eye:records:quarantine:<ts>`, verified)                                                                                                                                                               |
-| Invalid JSON / broken structure / inconsistent statistics | `corrupted`. Queries show a salvaged view (valid records). On save the raw value is copied to `motion-eye:records:corrupted:<ts>` and **read back**; only then is the payload rebuilt from the salvaged records. If the backup fails: `backup-failed`, original untouched              |
-| Unknown newer schema version                              | read-only (`unknown-version`); never overwritten                                                                                                                                                                                                                                       |
-| Storage unavailable / SecurityError                       | `unavailable`                                                                                                                                                                                                                                                                          |
-| Quota exceeded                                            | `quota-exceeded`; previous payload unchanged                                                                                                                                                                                                                                           |
+| Situation                                                 | Behaviour                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Normal save                                               | record prepended (≤ 200), lifetime + ruleset best updated, id added to the ledger                                                                                                                                                                                                                                              |
+| Best record pruned from `records`                         | lifetime/ruleset bests unaffected                                                                                                                                                                                                                                                                                              |
+| Duplicate session id (recent records or ledger)           | `duplicate`, nothing counted                                                                                                                                                                                                                                                                                                   |
+| Debug session                                             | `skipped-debug`, nothing written                                                                                                                                                                                                                                                                                               |
+| Interrupted session                                       | never offered to the repository                                                                                                                                                                                                                                                                                                |
+| V1 payload                                                | migrated in memory: valid records kept, statistics rebuilt from them (deduplicated), invalid entries quarantined; persisted by the next successful save. A failed write leaves V1 untouched. Records V1 had already pruned cannot be recovered — totals only cover what still existed.                                         |
+| Invalid entries inside a V2 payload                       | moved to `quarantine` on the next save (overflow > 50 is first copied to `motion-eye:records:quarantine:<ts>`, verified)                                                                                                                                                                                                       |
+| Invalid JSON / broken structure / inconsistent statistics | `corrupted`. Queries show a salvaged view (valid records). On save the raw value is copied to a new `motion-eye:records:corrupted:<ts>:<id>` key and **read back**; only then is the recovered payload written. If the backup fails: `backup-failed`, original untouched. Validation and lower bounds: `LOCAL_DATA_SPEC.md` §7 |
+| Unknown newer schema version                              | read-only (`unknown-version`); never overwritten                                                                                                                                                                                                                                                                               |
+| Storage unavailable / SecurityError                       | `unavailable`                                                                                                                                                                                                                                                                                                                  |
+| Quota exceeded                                            | `quota-exceeded`; previous payload unchanged                                                                                                                                                                                                                                                                                   |
 
 Idempotency scope and cost: a session id is a duplicate if it is in the recent records or in the ledger
 of the last 1000 saved ids (32 hex chars ≈ 35 KB). A re-submission older than 1000 runs would be
@@ -395,7 +395,80 @@ unknown version is read-only.
   - otherwise the gap to the best.
 - Nothing is written before the run completes.
 
-## 12. Known technical limitations
+## 12. Phase 2C — offline MVP
+
+### Routes
+
+| Route                 | Page                                        | Notes                                             |
+| --------------------- | ------------------------------------------- | ------------------------------------------------- |
+| `/practice`           | `features/practice/practice-setup-page.tsx` | config read after hydration (no SSR mismatch)     |
+| `/practice/play`      | `GameScreen mode="practice"`                | same layout, practice HUD / pause dialog / result |
+| `/profile`            | `features/profile/profile-page.tsx`         | overview                                          |
+| `/history`            | `features/profile/history-page.tsx`         | `?view=practice` for practice history             |
+| `/settings`           | `features/settings/settings-page.tsx`       | settings + local data                             |
+| `/how-to-play`        | `features/help/how-to-play-page.tsx`        | numbers from `difficulty.ts` / `scoring.ts`       |
+| `/dev/layout-fixture` | harness-only (404 otherwise)                | unchanged from 2B                                 |
+
+### Mode Policy and practice engine
+
+- `domain/mode-policy.ts`: `ModePolicy { questionSpec(level), levelAfter, usesLives, awardsPoints,
+roundLimit, canPause, canFinishEarly }`. `classicPolicy` reproduces the GBS v0.1 decisions exactly
+  (every Phase 2A/2B Classic test passes unchanged); `practicePolicy(config)` returns a fixed spec.
+- `GameEngine` (one class): `policy` selected from `config.mode`; new phase
+  `PAUSED { reason, pausedAt }` (practice only); `pause(reason)`, `resume()` (→ COUNTDOWN 3),
+  `finish()` (→ COMPLETED, idempotent); `pausedMs`, `completedBy`; `AnswerResult.responseMs`
+  (window opened → submission; `null` for time-outs). `gameDurationMs` excludes paused time.
+  `DirectionRule` gained `rtl` via `PracticeDirectionRule` (Classic table unchanged).
+- `GameController`: `start({ practice })`, `pause`, `resume`, `finishPractice`; `interrupt()` maps
+  `visibility-hidden` / `stage-resized` / `orientation-change` to a pause for practice (Classic
+  unchanged); pause cancels every session timer + playback (`GameSession.cancelPending`) and clears
+  the target; resume re-baselines the stage. No deadline timer is armed for a non-finite deadline.
+  Commit routes by mode: practice → `practiceRepository.save(PracticeSummary)`, Classic →
+  `repository.save(result)`. Snapshot: `mode`, `practice { config, pauseReason, summary }`.
+- `domain/practice.ts` (config, validation, presets), `domain/practice-summary.ts` (summary, average
+  definition, validation). Details: `docs/PRACTICE_MODE_SPEC.md`.
+
+### Storage, settings, data management
+
+- TD-03 recovery and `health()` in `local-storage-repository.ts`; practice storage in
+  `practice-repository.ts`; settings in `features/settings/settings-model.ts` + `settings-store.ts`
+  (external store, document attributes, boot script); export / scoped clear in
+  `features/data/local-data.ts` with a same-tab `motion-eye:data-changed` event. Details:
+  `docs/LOCAL_DATA_SPEC.md`.
+- Sound: `lib/audio.ts` (Web Audio synthesis, one context, created / resumed only in a user gesture by
+  `SettingsRuntime` or the settings toggle); triggers decided purely in
+  `hooks/use-feedback-effects.ts` (`feedbackEffects(prev, next)`): countdown digits, settled answers,
+  level-up, game over / new best — never READY / PLAYING. Haptics: `lib/haptics.ts`.
+- Reduced motion: CSS for `html[data-motion=reduced]` mirrors the `prefers-reduced-motion` block;
+  JS decorations use `prefersReducedMotion()` (setting OR system). The renderer is not affected.
+- High contrast: token overrides on `html[data-contrast=high]`, reset inside `[data-stage-standard]`
+  (the stage), verified by E2E (stage background / border and target colour / font / size identical).
+
+### Phase 2C Review Fixes (`docs/PHASE_2C_REVIEW_FIXES.md`)
+
+- **Round attempts** (P1-03): `GameController` binds every async step to `{ session, generation,
+questionId, renderer }`; start / pause / resume / finish / interrupt / dispose / presentation / each new
+  round bump the generation; callbacks check attempt + phase before any side effect. Playback ownership
+  via `GameSession.clearPlaybackIfCurrent`; the DOM renderer rejects stale prepares (`prepareToken`); a
+  callback from a replaced renderer voids the round (practice → pause, Classic → `renderer-error`).
+- **Storage** (P1-01 / P1-02 / P2-03): runtime validators for `meta`, the recovery note, quarantine and
+  ledger (`validateMeta`, `validateRecoveryNote`, `validateQuarantinedEntry`, `isValidLedger`);
+  `reconcileLifetime` + per-field ruleset-best lifting; merged, persistent recovery notes;
+  `health().incomplete` also for `ok`; `backup-key.ts` (`<prefix><ts>:<id>`).
+- **Data** (P2-01 / P2-02): `resetPracticeConfigMemory()` on practice clears; `buildExport()` returns
+  `ExportOutcome` (success / partial / failed) through the validating repositories.
+- **History** (P2-04): score sort starts with the current ruleset; cross-ruleset notice.
+
+### Accessibility & keyboard (Phase 2B debts closed)
+
+- TD-07: option names `"{value}, {spelled}, option {n}"`; key hint via CSS `content: attr(data-kbd)`
+  (`components/option-label.tsx`), used by Classic, Practice and the tutorial.
+- Held Enter on a focused game button is ignored after the first press (auto-repeat), so a keypad key
+  cannot type repeatedly and Confirm cannot reach the next round.
+- Tutorial: shares `mayHandleShortcut`; a cancelled fixation wait is settled (`attempt.wake`).
+- Practice: `Esc` / `P` pause through the same keyboard policy; the pause dialog is modal.
+
+## 13. Known technical limitations
 
 - Docker cannot run in the agent's development environment (no registry access); the Docker flows are
   verified by the GitHub Actions jobs `docker-dev`, `docker-prod` and `docker-e2e`. See TEST_REPORT.md.

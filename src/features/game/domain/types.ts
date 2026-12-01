@@ -10,11 +10,16 @@
 export const RULESET_VERSION = 'gbs-0.1' as const;
 export type RulesetVersion = typeof RULESET_VERSION;
 
-export type GameMode = 'classic';
+import type { PracticeConfig } from './practice';
+
+/** `practice` (Phase 2C) is never recorded as an official result. */
+export type GameMode = 'classic' | 'practice';
 export type ContentType = 'number';
 export type AnswerMode = 'choice' | 'input';
 export type Direction = 'ltr' | 'rtl';
 export type DirectionRule = 'ltr' | 'random';
+/** Practice may also fix right-to-left motion. */
+export type PracticeDirectionRule = DirectionRule | 'rtl';
 export type HeightRule = 'center' | 'random';
 
 export type SessionId = string;
@@ -142,6 +147,11 @@ export interface AnswerResult {
   readonly livesAfter: number;
   readonly baseDurationMs: number;
   readonly actualTravelMs: number | null;
+  /**
+   * Answer window opened → submission (ms). `null` for a time-out: only answers the player actually
+   * submitted have a response time (Phase 2C, used for the practice average).
+   */
+  readonly responseMs: number | null;
   readonly answerMode: AnswerMode;
   /** Monotonic time of settlement. */
   readonly settledAt: MonotonicMs;
@@ -161,7 +171,12 @@ export interface GameConfig {
   readonly isDebug: boolean;
   /** Debug only: forced content for upcoming questions (consumed in order). */
   readonly forcedContents?: readonly string[];
+  /** Required when `mode === 'practice'` (validated with `validatePracticeConfig`). */
+  readonly practice?: PracticeConfig;
 }
+
+/** Why a practice session is paused. Classic runs are never paused. */
+export type PauseReason = 'user' | 'visibility-hidden' | 'stage-resized' | 'orientation-change';
 
 export interface GameStatistics {
   readonly score: number;
@@ -209,6 +224,8 @@ export type GamePhase =
       readonly actualTravelMs: number | null;
     }
   | { readonly name: 'FEEDBACK'; readonly question: Question; readonly answer: AnswerResult }
+  /** Practice only: the unsettled question (if any) was voided; settled answers stay. */
+  | { readonly name: 'PAUSED'; readonly reason: PauseReason; readonly pausedAt: MonotonicMs }
   | { readonly name: 'COMPLETED'; readonly result: GameResult }
   | { readonly name: 'GAME_OVER'; readonly result: GameResult }
   | { readonly name: 'INTERRUPTED'; readonly reason: InterruptionReason };
@@ -234,6 +251,7 @@ export interface GameResult {
   readonly maxCombo: number;
   readonly fastestSuccessfulBaseDurationMs: number | null;
   readonly actualTravelDurationMs: number | null;
+  /** Run length. Practice: effective time (paused intervals excluded). */
   readonly gameDurationMs: number;
   readonly startedAt: EpochMs;
   readonly completedAt: EpochMs;

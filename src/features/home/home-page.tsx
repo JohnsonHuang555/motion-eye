@@ -90,6 +90,37 @@ export function HomePage() {
             <ModeStrip />
           </section>
 
+          <section className="mt-12" aria-labelledby="home-more">
+            <SectionHeading id="home-more">{t('home.moreTitle')}</SectionHeading>
+            <ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-3">
+              {(
+                [
+                  ['target', '/practice', 'home.more.practice', 'home-practice'],
+                  ['user', '/profile', 'home.more.profile', 'home-profile'],
+                  ['help', '/how-to-play', 'home.more.howTo', 'home-how-to'],
+                ] as const
+              ).map(([icon, href, key, testId]) => (
+                <li key={href}>
+                  <Link
+                    href={href}
+                    data-testid={testId}
+                    className="bg-surface border-border text-text can-hover:hover:bg-surface-2 can-hover:hover:border-border-2 flex h-full flex-col gap-2.5 rounded-lg border p-5 no-underline transition-colors"
+                  >
+                    <span className="bg-secondary-soft text-secondary grid size-[46px] place-items-center rounded-md">
+                      <Icon name={icon} className="size-6" />
+                    </span>
+                    <b className="text-[17px]">{t(`${key}.title` as MessageKey)}</b>
+                    <span className="text-text-2 text-sm">{t(`${key}.text` as MessageKey)}</span>
+                    <span className="text-secondary mt-auto inline-flex items-center gap-1 pt-1 text-sm font-bold">
+                      {t(`${key}.cta` as MessageKey)}
+                      <Icon name="chev" className="size-4" />
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+
           <section className="mt-12" aria-labelledby="home-how">
             <SectionHeading id="home-how">{t('home.howTitle')}</SectionHeading>
             <ol className="m-0 grid list-none gap-4 p-0 md:grid-cols-3">
@@ -117,13 +148,12 @@ export function HomePage() {
 
           <section className="mt-12" aria-labelledby="home-soon">
             <SectionHeading id="home-soon">{t('home.futureTitle')}</SectionHeading>
-            <ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-4">
+            <ul className="m-0 grid list-none gap-4 p-0 sm:grid-cols-2 lg:grid-cols-3">
               {(
                 [
                   ['board', 'home.future.leaderboard'],
                   ['sun', 'home.future.daily'],
                   ['ranked', 'home.future.ranked'],
-                  ['target', 'home.future.practice'],
                 ] as const satisfies readonly (readonly [IconName, string])[]
               ).map(([icon, key]) => (
                 <li

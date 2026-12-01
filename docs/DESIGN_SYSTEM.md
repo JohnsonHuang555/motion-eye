@@ -115,7 +115,9 @@ word become screen-reader text (the struck-through life icons stay). Scores are 
 - `Toast`.
 - `ProgressBar`, `SectionHeading`, `StatCard`, `EmptyState`, `LoadingState`.
 - `BrandLogo` / `BrandMark`.
-- `Icon`: an original set of 46 glyphs. `LifeGlyph` is the life icon.
+- `Icon`: an original set of 57 glyphs (Phase 2C added pause, stop, download, trash, database, sound, vibrate, contrast, medal, desktop, mobile, coffee). `LifeGlyph` is the life icon.
+- Form controls (Phase 2C, `form-controls.tsx`, native elements): `Segmented` (radio group in a fieldset), `Slider` (range input + output), `Switch` (checkbox with `role=switch`). Every target ≥ 44 × 44 px; keyboard and touch work natively.
+- `StatCard` `text` variant for dates / durations (smaller, wraps instead of clipping).
 
 **Site (`src/site`):** `SiteHeader` (navigation, `LanguageSwitcher`, mobile tab bar), `SiteFooter`.
 
@@ -129,3 +131,12 @@ word become screen-reader text (the struck-through life icons stay). Scores are 
 
 Not created because nothing uses them yet: `Tooltip` and `Tabs`. Native `title` and `aria-label`
 attributes, and radio cards, cover the current needs. They will be added when a page needs them.
+
+## High contrast (Phase 2C)
+
+`html[data-contrast='high']` raises `text-2` / `text-3`, all border tokens, surfaces and the focus ring
+(yellow, 3 px). Inside `[data-stage-standard]` (the stage) every token is reset to the standard values,
+so the Classic stage background, ticks and the target's colour, font and size never change. Reduced
+motion has a matching `html[data-motion='reduced']` block. New pages (Practice, Profile, History,
+Settings, How to Play) use `text-text-2` for secondary text on surfaces so they pass axe colour contrast.
+New charts (`TrendChart`) use token colours via CSS variables; no chart library.

@@ -30,6 +30,18 @@ Read `docs/TECHNICAL_SPEC.md` and `docs/GAME_BALANCE.md` before changing game co
 - Reduced motion affects decorative UI only, never the target speed. Dialogs must not pause a run.
 - Tutorials, previews and debug tools never write records, lifetime stats, bests or seeds.
 
+## Practice, settings and local data (Phase 2C)
+
+- Practice runs in the ONE GameEngine through `domain/mode-policy.ts`. Never copy the engine or put
+  practice rules in components. Practice results go only to `practice-repository.ts`; never to
+  `motion-eye:records`, lifetime stats or bests (the Classic repository rejects them anyway).
+- Pausing is practice-only; never relax the Classic interruption policy.
+- Settings change UI only: reduced motion and high contrast never affect target speed, font, colour
+  or size (the stage is excluded from high contrast). Sound / haptics never play during motion.
+- New storage keys must be added to `OWNED_KEYS` (`features/data/local-data.ts`) and
+  `docs/LOCAL_DATA_SPEC.md`. Never use `localStorage.clear()`.
+- Local data is unverified; never treat it as a verified or leaderboard result (`docs/ANTI_CHEAT_SPEC.md`).
+
 ## Rules & balance
 
 6. **Changing a core rule requires adding or updating tests** in the same change.

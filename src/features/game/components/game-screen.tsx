@@ -23,9 +23,12 @@ import { isDebugPanelEnabled, isTestHarnessEnabled } from '@/config/features';
 import { SiteHeader } from '@/site/site-header';
 import { RULESET_VERSION } from '../domain/types';
 import { parseHarnessParams } from '../hooks/harness-params';
+import { useFeedbackEffects } from '../hooks/use-feedback-effects';
 import { useGameKeyboard } from '../hooks/use-game-keyboard';
 import { useGameSession, type GameSessionHandle } from '../hooks/use-game-session';
 import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
+import { createPracticeRepository } from '../infrastructure/storage/practice-repository';
+import { mayHandleShortcut } from '../hooks/keyboard-policy';
 import { createPresentationStore, type PresentationStore } from '../stores/presentation-store';
 import { AnswerArea } from './answer-area';
 import { ExitDialog } from './exit-dialog';
@@ -34,28 +37,43 @@ import { GameHud } from './game-hud';
 import { GameResult } from './game-result';
 import { GameStage } from './game-stage';
 import { InterruptedView } from './interrupted-view';
+import { PauseDialog } from './pause-dialog';
+import { PracticeHud } from './practice-hud';
+import { PracticeResult } from './practice-result';
 
 // Statically eliminated from production bundles: isDebugPanelEnabled is a build-time constant.
 const DebugPanel = isDebugPanelEnabled
   ? dynamic(() => import('#debug-panel'), { ssr: false })
   : null;
 
-export function GameScreen() {
+/**
+ * `mode="practice"` (Phase 2C) runs the same screen with the practice config the setup page saved:
+ * practice HUD, pause dialog and practice result; the Classic parts stay untouched.
+ */
+export function GameScreen({ mode = 'classic' }: { mode?: 'classic' | 'practice' } = {}) {
   const params = useSearchParams();
   const options = useMemo(
-    () => parseHarnessParams(new URLSearchParams(params.toString()), isTestHarnessEnabled),
-    [params],
+    () =>
+      mode === 'practice'
+        ? { practice: createPracticeRepository().loadConfig() }
+        : parseHarnessParams(new URLSearchParams(params.toString()), isTestHarnessEnabled),
+    [params, mode],
   );
   const handle = useGameSession(options);
   const [presentation] = useState(createPresentationStore);
   useRunPresentation(handle, presentation);
+  useFeedbackEffects(handle.store, presentation);
   const [exitOpen, setExitOpen] = useState(false);
   const exitOpenRef = useRef(false);
   useEffect(() => {
     exitOpenRef.current = exitOpen;
   }, [exitOpen]);
-  const isBlocked = useCallback(() => exitOpenRef.current, []);
+  const isBlocked = useCallback(
+    () => exitOpenRef.current || handle.store.getState().snapshot.phase === 'PAUSED',
+    [handle.store],
+  );
   useGameKeyboard(handle.store, handle.commands, isBlocked);
+  usePracticePauseKey(handle);
 
   return (
     <GameContext.Provider value={handle}>
@@ -76,17 +94,38 @@ function useRunPresentation(handle: GameSessionHandle, presentation: Presentatio
     const sync = () => {
       const s = handle.store.getState().snapshot;
       if (s.sessionId && presentation.getState().sessionId !== s.sessionId) {
-        const best = createLocalStorageRepository({ appVersion: APP_VERSION }).personalBest(
-          RULESET_VERSION,
-        );
-        presentation.beginRun(s.sessionId, best.value?.bestScore ?? null);
+        // Practice never compares with (or shows) the Classic personal best.
+        const best =
+          s.mode === 'classic'
+            ? createLocalStorageRepository({ appVersion: APP_VERSION }).personalBest(
+                RULESET_VERSION,
+              ).value
+            : null;
+        presentation.beginRun(s.sessionId, best?.bestScore ?? null);
       }
-      if (s.phase === 'FEEDBACK' && s.feedback && s.stats)
+      if (s.mode === 'classic' && s.phase === 'FEEDBACK' && s.feedback && s.stats)
         presentation.recordAnswer(s.feedback, s.stats.score);
     };
     sync();
     return handle.store.subscribe(sync);
   }, [handle.store, presentation]);
+}
+
+/** Practice: Esc or P pauses (same keyboard policy as the game shortcuts). */
+function usePracticePauseKey(handle: GameSessionHandle) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' && e.key !== 'p' && e.key !== 'P') return;
+      const s = handle.store.getState().snapshot;
+      if (s.mode !== 'practice') return;
+      if (!['COUNTDOWN', 'READY', 'PLAYING', 'ANSWERING', 'FEEDBACK'].includes(s.phase)) return;
+      if (!mayHandleShortcut(e, 'shortcut')) return;
+      e.preventDefault();
+      handle.commands.pause();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handle]);
 }
 
 export function GameLayout({
@@ -98,6 +137,8 @@ export function GameLayout({
 }) {
   const { commands } = useGame();
   const phase = useGameSnapshot((s) => s.phase);
+  const mode = useGameSnapshot((s) => s.mode);
+  const pauseReason = useGameSnapshot((s) => s.practice?.pauseReason ?? null);
   const done = phase === 'GAME_OVER' || phase === 'COMPLETED';
   const interrupted = phase === 'INTERRUPTED';
   const inPlay = !done && !interrupted;
@@ -112,7 +153,7 @@ export function GameLayout({
       <div data-testid="game" data-phase={phase} className="flex min-h-dvh flex-col">
         <SiteHeader />
         <main id="main" className="flex flex-1 flex-col">
-          {done ? <GameResult /> : <InterruptedView />}
+          {done ? mode === 'practice' ? <PracticeResult /> : <GameResult /> : <InterruptedView />}
         </main>
       </div>
     );
@@ -133,14 +174,25 @@ export function GameLayout({
       ].join(' ')}
     >
       <div className="land-short:col-span-2">
-        <GameHud onExit={() => setExitOpen(true)} />
+        {mode === 'practice' ? (
+          <PracticeHud onPause={commands.pause} onEnd={commands.finishPractice} />
+        ) : (
+          <GameHud onExit={() => setExitOpen(true)} />
+        )}
       </div>
       <div className="phone:block phone:[container-type:normal] [container-type:size] grid min-h-0 place-items-center">
         <GameStage />
       </div>
       <AnswerArea />
+      {mode === 'practice' && (
+        <PauseDialog
+          reason={phase === 'PAUSED' ? pauseReason : null}
+          onResume={commands.resume}
+          onEnd={commands.finishPractice}
+        />
+      )}
       <ExitDialog
-        open={exitOpen}
+        open={exitOpen && mode === 'classic'}
         onStay={() => setExitOpen(false)}
         onQuit={() => {
           setExitOpen(false);

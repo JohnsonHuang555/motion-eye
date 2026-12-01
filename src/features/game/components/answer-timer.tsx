@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef } from 'react';
 import { useI18n } from '@/i18n/i18n-provider';
+import { Icon } from '@/ui/icons';
 import { useGame, useGameSnapshot } from './game-context';
 
 const LOW_MS = 1500;
@@ -19,7 +20,7 @@ export function AnswerTimer() {
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!window_) return;
+    if (!window_ || !Number.isFinite(window_.deadline)) return;
     let raf = 0;
     const total = window_.deadline - window_.openedAt;
     const tick = () => {
@@ -34,6 +35,20 @@ export function AnswerTimer() {
   }, [window_, commands]);
 
   if (!window_) return <div className="flex-1" />;
+  if (!Number.isFinite(window_.deadline))
+    // Practice with the timer off (Phase 2C): no countdown, no deadline.
+    return (
+      <div
+        className="flex flex-1 items-center justify-end"
+        data-testid="answer-timer"
+        data-untimed=""
+      >
+        <span className="text-text-2 inline-flex items-center gap-1.5 text-sm font-semibold">
+          <Icon name="infinity" className="size-4" />
+          {t('practice.noLimit')}
+        </span>
+      </div>
+    );
   return (
     <div
       ref={rootRef}

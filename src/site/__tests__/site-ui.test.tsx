@@ -43,10 +43,12 @@ describe('Language switch', () => {
 });
 
 describe('Game selection', () => {
-  it('Number Rush + Classic launches /play; unavailable choices cannot start a game', () => {
+  it('Number Rush + Classic launches /play, + Practice opens /practice; others cannot start', () => {
     renderWithI18n(<SelectionPage />);
     expect(screen.getByTestId('launch')).toHaveAttribute('href', '/play');
     fireEvent.click(screen.getByTestId('mode-practice'));
+    expect(screen.getByTestId('launch')).toHaveAttribute('href', '/practice');
+    fireEvent.click(screen.getByTestId('mode-time'));
     expect(screen.getByTestId('launch').tagName).toBe('BUTTON');
     expect(screen.getByTestId('launch')).toBeDisabled();
     expect(screen.getByTestId('launch-bar')).toHaveTextContent('此模式尚未開放');
@@ -58,7 +60,7 @@ describe('Game selection', () => {
     expect(
       within(screen.getByTestId('content-word')).getByTestId('coming-soon'),
     ).toBeInTheDocument();
-    for (const m of ['practice', 'time', 'survival', 'daily'])
+    for (const m of ['time', 'survival', 'daily'])
       expect(
         within(screen.getByTestId(`mode-${m}`)).getByTestId('coming-soon'),
       ).toBeInTheDocument();
@@ -108,7 +110,9 @@ describe('Home personal best', () => {
     renderWithI18n(<HomePage />);
     expect(screen.getByTestId('best-score-value')).toHaveTextContent('尚無紀錄');
     expect(screen.getByTestId('start')).toHaveAttribute('href', '/play');
-    expect(screen.getAllByTestId('future-feature')).toHaveLength(4);
+    // Phase 2C: Practice left "Coming Soon" and became a live entry.
+    expect(screen.getAllByTestId('future-feature')).toHaveLength(3);
+    expect(screen.getByTestId('home-practice')).toHaveAttribute('href', '/practice');
   });
 
   it('shows a valid 0-point record as 0 (not "no record")', () => {

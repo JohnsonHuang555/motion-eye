@@ -113,7 +113,7 @@ describe('tutorial lifecycle', () => {
     expect(step()).toBe('moving');
     await endPlayback(last());
     expect(step()).toBe('answer');
-    fireEvent.click(screen.getAllByRole('button', { name: /^選項 1/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /選項 1$/ })[0]!);
     expect(step()).toBe('feedback');
     fireEvent.click(screen.getByTestId('tutorial-next'));
     fireEvent.click(screen.getByTestId('tutorial-next'));
@@ -141,7 +141,7 @@ describe('tutorial lifecycle', () => {
     await start();
     await passFixation();
     await endPlayback(last());
-    fireEvent.click(screen.getAllByRole('button', { name: /^選項 2/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /選項 2$/ })[0]!);
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByTestId('tutorial-next'));
     fireEvent.click(screen.getByTestId('tutorial-again'));
     await flush();
@@ -266,9 +266,72 @@ describe('tutorial lifecycle', () => {
     await start();
     await passFixation();
     await endPlayback(last());
-    fireEvent.click(screen.getAllByRole('button', { name: /^選項 1/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /選項 1$/ })[0]!);
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByTestId('tutorial-next'));
     fireEvent.click(screen.getByTestId('tutorial-finish'));
     expect(Object.keys(localStorage)).toEqual(['motion-eye:tutorial']);
+  });
+});
+
+describe('tutorial keyboard policy & cancellable wait (Phase 2B debt, Phase 2C)', () => {
+  async function toAnswer() {
+    const r = mount();
+    await start();
+    await passFixation();
+    await endPlayback(r.last());
+    expect(step()).toBe('answer');
+    return r;
+  }
+  const key = (init: KeyboardEventInit, target: EventTarget = document.body) => {
+    const e = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+    target.dispatchEvent(e);
+    return e;
+  };
+
+  it('1–4 picks an option (shared keyboard policy)', async () => {
+    await toAnswer();
+    act(() => void key({ key: '2' }));
+    expect(step()).toBe('feedback');
+  });
+
+  it.each([
+    ['IME composition', { key: '1', isComposing: true }],
+    ['Ctrl', { key: '1', ctrlKey: true }],
+    ['Meta', { key: '1', metaKey: true }],
+    ['Alt', { key: '1', altKey: true }],
+    ['auto-repeat', { key: '1', repeat: true }],
+  ] as const)('%s is ignored', async (_name, init) => {
+    await toAnswer();
+    const e = key(init);
+    expect(e.defaultPrevented).toBe(false);
+    expect(step()).toBe('answer');
+  });
+
+  it('an already handled event is ignored', async () => {
+    await toAnswer();
+    const e = new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true });
+    e.preventDefault();
+    document.body.dispatchEvent(e);
+    expect(step()).toBe('answer');
+  });
+
+  it('Enter on a focused button keeps its native activation (Skip)', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event');
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    mount();
+    screen.getByTestId('tutorial-skip').focus();
+    await user.keyboard('{Enter}');
+    expect(readTutorialProgress().status).toBe('skipped');
+  });
+
+  it('cancelling during fixation settles the pending wait (no dangling promise, no late step)', async () => {
+    const { last } = mount();
+    await start();
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    fireEvent.click(screen.getByTestId('tutorial-skip'));
+    await flush(); // the awaited wait resolves immediately on cancel
+    expect(last().play).not.toHaveBeenCalled();
+    expect(step()).toBe('fixation');
   });
 });

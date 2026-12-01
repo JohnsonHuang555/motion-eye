@@ -34,6 +34,10 @@ export interface Translator {
   sec(ms: number, digits?: number): string;
   /** Milliseconds → "1 min 23 s" / "1 分 23 秒". */
   duration(ms: number): string;
+  /** Epoch ms → local date ("2026/12/1" / "Dec 1, 2026"). */
+  date(ms: number): string;
+  /** Epoch ms → local date and time. */
+  dateTime(ms: number): string;
 }
 
 /** From this value on, the HUD shows the compact form (999,999 still shows in full). */
@@ -64,6 +68,8 @@ export function getTranslator(locale: Locale): Translator {
       name in params ? String(params[name]) : m,
     );
   };
+  const df = new Intl.DateTimeFormat(intl, { dateStyle: 'medium' });
+  const dtf = new Intl.DateTimeFormat(intl, { dateStyle: 'medium', timeStyle: 'short' });
   const translator: Translator = {
     locale,
     t,
@@ -71,10 +77,14 @@ export function getTranslator(locale: Locale): Translator {
     compact: (n, from = COMPACT_FROM) => (Math.abs(n) < from ? nf.format(n) : cf.format(n)),
     pct: (r) => pf.format(Number.isFinite(r) ? r : 0),
     sec: (ms, d = 2) => t('unit.seconds', { value: sf(d).format(ms / 1000) }),
+    date: (ms) => df.format(ms),
+    dateTime: (ms) => dtf.format(ms),
     duration: (ms) => {
       const total = Math.max(0, Math.round(ms / 1000));
       const m = Math.floor(total / 60);
       const s = total % 60;
+      if (m >= 60)
+        return t('unit.hourMin', { h: nf.format(Math.floor(m / 60)), m: nf.format(m % 60) });
       return m > 0
         ? t('unit.minSec', { m: nf.format(m), s: nf.format(s) })
         : t('unit.secOnly', { s: nf.format(s) });

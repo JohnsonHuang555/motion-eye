@@ -1,6 +1,6 @@
 # Motion Eye（極速之眼）— Game Design Document
 
-> Version: Phase 2A · Ruleset GBS v0.1 · Status: core engine only (UI is functional, not final)
+> Version: Phase 2C · Ruleset GBS v0.1 · Status: complete offline MVP (Classic, Practice, Profile, History, Settings, How to Play)
 
 ## 1. Product positioning
 
@@ -22,7 +22,7 @@ countdown (first round only) → fixation 0.8–1.5 s → target crosses once �
 ```
 
 - The target starts fully off-stage and must fully exit before answering opens.
-- No replays and no pausing in official runs.
+- No replays and no pausing in official runs (Practice may pause; the open question is voided).
 - Answers: Lv.1–6 choose 1 of 4 options; Lv.7+ type the full number.
 
 ## 3. Classic mode (implemented in Phase 2A)
@@ -49,6 +49,17 @@ Full numbers live in [GAME_BALANCE.md](GAME_BALANCE.md).
 | Practice, tutorial, daily, achievements, leaderboard UI           | ❌                           | 2B–2C              |
 | Accounts, cloud, global leaderboard, ranked                       | ❌                           | 5–6                |
 | Words / Chinese terms / shapes, boss rounds, curves, multi-target | ❌                           | 4, 7               |
+
+## 4b. Phase 2C — complete offline MVP
+
+| Area                                                                                                                               | Status                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Practice (custom speed / digits / direction / height / answer mode / timer / rounds, pause)                                        | ✅ never recorded as an official result — `docs/PRACTICE_MODE_SPEC.md` |
+| Profile (bests per ruleset, career stats, progress charts, milestones) and History (≤ 200 Classic runs, separate practice history) | ✅ guest / local only                                                  |
+| Settings (sound, volume, haptics, reduced motion, high contrast, language) and local data export / clear                           | ✅ `docs/LOCAL_DATA_SPEC.md`                                           |
+| How to Play                                                                                                                        | ✅ numbers read from the game configuration                            |
+| Competitive integrity                                                                                                              | specification only — `docs/ANTI_CHEAT_SPEC.md`                         |
+| Accounts, cloud, leaderboards, daily, ranked                                                                                       | ❌ Phases 5–6                                                          |
 
 ## 5. Long-term direction
 

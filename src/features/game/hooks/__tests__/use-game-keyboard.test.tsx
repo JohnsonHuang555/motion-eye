@@ -180,7 +180,7 @@ describe('keyboard policy — choice & modal', () => {
   it('1–4 pick an option, also while focus is on an option button', () => {
     const { commands } = renderGameUi(<PlayHarness />, answeringChoice);
     key({ key: '2' });
-    screen.getByRole('button', { name: '選項 1：5 8' }).focus();
+    screen.getByRole('button', { name: '58，5 8，選項 1' }).focus();
     key({ key: '4', target: document.activeElement! });
     expect(commands.submitChoice.mock.calls).toEqual([['85'], ['88']]);
   });

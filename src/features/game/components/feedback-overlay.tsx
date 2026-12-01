@@ -15,6 +15,8 @@ import { useGameSnapshot, usePresentation } from './game-context';
 export function FeedbackOverlay() {
   const { t, num, sec } = useI18n();
   const fb = useGameSnapshot((s) => (s.phase === 'FEEDBACK' ? s.feedback : null));
+  const practice = useGameSnapshot((s) => s.mode === 'practice');
+  const streak = useGameSnapshot((s) => s.stats?.combo ?? 0);
   const events = usePresentation((s) => (fb ? s.milestones.seen.get(fb.questionId) : undefined));
   if (!fb) return null;
   const ok = fb.outcome === 'correct';
@@ -57,7 +59,16 @@ export function FeedbackOverlay() {
       icon: 'star',
       text: t('fb.newBest'),
     });
-  if (!ok) {
+  if (practice) {
+    // Practice: no lives, no level-up, no score — only the current streak.
+    if (ok && streak >= 2)
+      chips.push({
+        key: 'streak',
+        tone: 'bg-warning-soft text-warning',
+        icon: 'flame',
+        text: t('practice.streakChip', { n: streak }),
+      });
+  } else if (!ok) {
     if (fb.final)
       chips.push({
         key: 'out',
