@@ -4,12 +4,22 @@
 A number flies across the screen once; answer after it has completely left. Every two correct answers
 make it faster and, later, longer. _Not a medical vision test._
 
-> **Phase 2A — project foundation & core game engine.** Classic number mode is fully playable with a
-> functional (not final) UI. The full visual design arrives in Phase 2B.
+> **Phase 2B — prototype UI/UX.** Home, mode selection, an interactive tutorial and the full game
+> screen of Prototype V1.1 on top of the Phase 2A engine, in Traditional Chinese and English, for
+> desktop, phones (portrait) and short landscape screens.
 
-| Desktop                                        | Mobile (390×844)                                        |
-| ---------------------------------------------- | ------------------------------------------------------- |
-| ![choice](docs/screenshots/desktop-choice.png) | ![8 digits](docs/screenshots/mobile-input-8-digits.png) |
+| Home                                                | Game (desktop)                                                 | 8 digits (phone)                                                        | Result                                                         |
+| --------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------- |
+| ![home](docs/screenshots/phase-2b/desktop/home.png) | ![choice](docs/screenshots/phase-2b/desktop/answer-choice.png) | ![8 digits](docs/screenshots/phase-2b/mobile/answer-input-8-digits.png) | ![result](docs/screenshots/phase-2b/desktop/personal-best.png) |
+
+## Pages
+
+| Route          | What                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------ |
+| `/`            | Home: hero with live speed track, personal best (current ruleset), modes, how it works, Coming Soon features |
+| `/play/select` | Choose content × challenge mode (Number Rush · Classic is open; others are Coming Soon)                      |
+| `/tutorial`    | ~30 s interactive tutorial — never recorded                                                                  |
+| `/play`        | Number Rush · Classic run (also reachable directly)                                                          |
 
 ## Current features
 
@@ -17,10 +27,14 @@ make it faster and, later, longer. _Not a medical vision test._
 - GBS v0.1 difficulty table, constant-velocity motion defined in stage widths, 1000×600 logical stage.
 - Race-safe answer deadlines (monotonic clock), single settlement per question.
 - Seeded question generation with quality rules R1–R5 (bounded, deterministic fallback).
-- Mobile number pad (no native keyboard), desktop shortcuts (1–4, digits, Backspace, Delete, Enter).
+- Prototype V1.1 UI: HUD (lives, level, combo, personal best, score), countdown, fixation, feedback with
+  level-up / combo / speed / new-best chips, result with score chart and share, interrupted view.
+- Stage size depends only on the viewport — phase or language changes never trigger the resize rule.
+- Mobile number pad (no native keyboard), desktop shortcuts (1–4, digits, Backspace, Delete, Enter, R).
+- zh-TW / English UI (cookie-persisted), reduced-motion support, keyboard and screen-reader friendly HUD.
 - Local records (schema V2): recent runs, lifetime statistics and per-ruleset personal bests in one
   versioned payload, V1 migration, validation, verified backups before any recovery.
-- Interruptions: exit, tab hidden, stage resize/rotation, route change, renderer errors.
+- Interruptions: exit (confirmation never pauses the run), tab hidden, stage resize/rotation, route change, renderer errors.
 - Development-only Game Debug Panel (excluded from production bundles).
 
 ## Docker development (recommended — no Node.js or pnpm on the host)
@@ -80,6 +94,7 @@ docs/                       GDD, GAME_BALANCE (GBS v0.1), TECHNICAL_SPEC, ROADMA
 ```
 
 Details: [docs/TECHNICAL_SPEC.md](docs/TECHNICAL_SPEC.md). Review fixes: [docs/PHASE_2A_REVIEW_FIXES.md](docs/PHASE_2A_REVIEW_FIXES.md).
+UI: [docs/DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md), [docs/PROTOTYPE_MAPPING.md](docs/PROTOTYPE_MAPPING.md), [docs/PHASE_2B_UI_REVIEW.md](docs/PHASE_2B_UI_REVIEW.md).
 Rules for AI agents: [CLAUDE.md](CLAUDE.md).
 
 ## Debug panel & test harness
@@ -95,7 +110,8 @@ Rules for AI agents: [CLAUDE.md](CLAUDE.md).
   GitHub Actions. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 - Records V1 had already pruned (beyond 200) cannot be recovered by the V2 migration.
 - E2E runs on Chromium only so far; Safari/Firefox and real devices are pending (Phase 2D).
-- UI is functional, not the final design; Traditional Chinese text uses system CJK fonts.
+- Visual regression is capture-only until the screenshots are design-approved (TD-05).
+- See [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - All balance numbers are unvalidated initial values (GBS v0.1).
 
 ## Roadmap

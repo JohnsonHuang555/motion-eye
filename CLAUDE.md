@@ -19,6 +19,17 @@ Read `docs/TECHNICAL_SPEC.md` and `docs/GAME_BALANCE.md` before changing game co
    Stage size checks compare with the **session baseline**; never reset a known observation at start,
    never rely on ResizeObserver firing again. The target font is fixed per session before measuring.
 
+## UI (Phase 2B)
+
+- Components read the controller snapshot and the presentation store only; never re-implement rules,
+  scoring or timing in React/Zustand. Visual milestones must not change points.
+- Use design tokens (`docs/DESIGN_SYSTEM.md`); no hard-coded colours. All UI text goes through
+  `src/i18n` (zh-TW + en, same keys); never format answers as numbers.
+- The stage size must depend on the viewport only: keep the answer area a fixed box and the HUD a fixed
+  height. Do not move the target with CSS animations or React state.
+- Reduced motion affects decorative UI only, never the target speed. Dialogs must not pause a run.
+- Tutorials, previews and debug tools never write records, lifetime stats, bests or seeds.
+
 ## Rules & balance
 
 6. **Changing a core rule requires adding or updating tests** in the same change.

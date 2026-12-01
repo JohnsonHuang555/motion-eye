@@ -269,11 +269,97 @@ Save results are shown on the result screen; a failed save never hides the resul
 
 E2E never uses a debug API to learn answers: it reads the number while it moves, as a player does.
 
-## 11. Known technical limitations
+## 11. Presentation layer (Phase 2B)
+
+### Routes
+
+| Route          | Page                                                     | Notes                                                                 |
+| -------------- | -------------------------------------------------------- | --------------------------------------------------------------------- |
+| `/`            | Home (`features/home`)                                   | personal best of the current ruleset, speed track, modes, Coming Soon |
+| `/play/select` | Game selection (`features/selection`)                    | only Number Rush · Classic launches                                   |
+| `/tutorial`    | Tutorial (`features/onboarding`)                         | isolated, see below                                                   |
+| `/play`        | Classic run (`features/game/components/game-screen.tsx`) | starts a run directly (links, tests, harness)                         |
+
+All routes are rendered dynamically because the root layout reads the locale cookie.
+
+### UI architecture
+
+- **`src/ui`:** design-system primitives (`docs/DESIGN_SYSTEM.md`).
+- **`src/site`:** site chrome (header, footer, language switcher).
+- **Game components:** read only the controller snapshot (`useGameSnapshot`) and a
+  **presentation store** (`stores/presentation-store.ts`). The presentation store holds:
+  - the stored best at the start of the run;
+  - the visual milestones already shown;
+  - a dev-only "preview save failed" flag.
+
+  It contains no rules: score, lives, level and combo come from the engine snapshot, and the combo
+  multiplier from `domain/scoring.ts`.
+
+- **Pure presentation logic, unit-tested:**
+  - `presentation/milestones.ts` (combo 5/10/20/30, speed ≤ 1.0/0.8/0.6 s, new best once per run);
+  - `presentation/result-model.ts` (score curve, best state).
+- **Controller snapshot extension (minimal):** `answerLog`, available only in COMPLETED / GAME_OVER, for
+  the result chart. Covered by a controller test. No domain change.
+- **Keyboard:** `useGameKeyboard(store, commands, isBlocked)`. While the exit dialog is open, answer
+  shortcuts are disabled; time is never paused.
+
+### Layout contract (stage stability)
+
+The stage's displayed size is a function of the viewport only:
+
+- **Desktop / tablet:** grid rows `[HUD 56 px | stage | answer area 252 px (220 px when height ≤ 700)]`.
+  The stage is `min(100cqw, 100cqh·5/3)` inside a `container-type: size` cell.
+- **`phone`** (portrait, < 600 px): `[HUD 44 | stage = full width (5:3) | answers ≥ 330 px]`.
+- **`land-short`** (landscape, height ≤ 500): HUD across the top, then stage | answer panel
+  `min(340 px, 48 %)`.
+
+The answer area is a fixed box and its content changes with the phase. The HUD has a fixed height and
+uses `nowrap` text. Phase or language changes therefore cannot resize the stage, and the Phase 2A
+resize policy is unchanged. E2E test 21–22 checks both points.
+
+### i18n
+
+- `src/i18n`: flat typed catalogues. `zh-TW` is the reference; `en` is typed as `Record<MessageKey, string>`.
+- Parameters use `{param}` interpolation.
+- `Intl.NumberFormat` handles numbers, percentages, seconds and durations.
+- The locale is stored in the cookie `motion-eye-locale` and read by the root layout (`<html lang>` and
+  metadata), so there is no flash on load.
+- `I18nProvider.setLocale` re-renders text only: no navigation, no session restart, no record change.
+- Answers are passed through as raw ASCII digits.
+- No language control is shown during an active run; the HUD is immersive.
+
+### Tutorial isolation
+
+`TutorialScreen` reuses the following Phase 2A pieces:
+
+- the DOM renderer and Target Font Policy;
+- `planMotion` (base duration 3000 ms — tutorial pacing, not a game rule);
+- `generateNumberContent` / `generateChoiceOptions`, with its own random source.
+
+It does not use `GameController`, `GameSession` or the engine. It never touches records, lifetime
+stats, personal bests, seeds or lives. Progress is stored in `localStorage["motion-eye:tutorial"]` as
+`{ version: 1, status: "completed" | "skipped", at }`. A completed status is never downgraded, and an
+unknown version is read-only.
+
+### Personal best presentation
+
+- **Home and selection:** `personalBest(RULESET_VERSION)`. If there is none, show "尚無紀錄"; a score
+  of 0 is a valid best.
+- **Play:** the best at the start of the run is read once per session.
+  - The HUD shows `max(best, score)`.
+  - The "new best" chip appears once, only when a stored best exists and has been exceeded.
+- **Result:**
+  - "new best" only when the record was saved (or was a duplicate);
+  - otherwise "higher than your best but not saved" (failed save or debug run);
+  - otherwise the gap to the best.
+- Nothing is written before the run completes.
+
+## 12. Known technical limitations
 
 - Docker cannot run in the agent's development environment (no registry access); the Docker flows are
   verified by the GitHub Actions jobs `docker-dev`, `docker-prod` and `docker-e2e`. See TEST_REPORT.md.
-- E2E covered Chromium only (desktop + Pixel-class mobile emulation); WebKit/Firefox not yet.
+- E2E covered Chromium only (desktop, Pixel-class portrait and landscape emulation); WebKit/Firefox not yet.
+- See `docs/TECHNICAL_DEBT.md` for tracked debt (cross-tab write race, corrupted-V2 recovery, notice timing).
 - Real 120/144 Hz hardware was not available; refresh-rate behaviour is verified with simulated frame series.
 - Noto Sans TC is not bundled; CJK text uses system fonts in Phase 2A (numbers use bundled JetBrains Mono).
 - Hot reload inside Docker on macOS/Windows bind mounts may need polling; untested here.

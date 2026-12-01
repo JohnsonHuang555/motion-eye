@@ -1,0 +1,118 @@
+# Motion Eye Design System (Phase 2B)
+
+The source is Prototype V1.1, `css/tokens.css` and `components.css`. Its stated intent: **competitive,
+calm and precise. A timing track, not a neon arcade.** The game area keeps only high-contrast white
+digits.
+
+All tokens live in `src/styles/globals.css` (`@theme` + `:root`). Components use Tailwind utilities
+generated from those tokens, for example `bg-surface`, `text-text-2`, `rounded-lg`, `shadow-2` and
+`animate-pop-in`. **Do not hard-code colours in components.**
+
+The only exceptions are a few decorative SVGs that mirror the prototype artwork: the brand mark, the
+step art and the score chart. Their colours are the same token values.
+
+## Tokens
+
+### Colour
+
+| Token                                            | Value                             | Use                                                                |
+| ------------------------------------------------ | --------------------------------- | ------------------------------------------------------------------ |
+| `bg`                                             | `#0B1120`                         | page background                                                    |
+| `bg-deep`                                        | `#080D19`                         | deep background                                                    |
+| `surface` / `surface-2` / `surface-3`            | `#151E2F` / `#1A2539` / `#22304A` | cards, raised and pressed surfaces                                 |
+| `stage`                                          | `#0D1525`                         | game stage background                                              |
+| `stage-tick`                                     | `#3B5070`                         | stage corner ticks                                                 |
+| `primary` (+`-hover`, `-press`, `-ink`, `-soft`) | `#2DD4BF`                         | main actions, fixation, positive emphasis                          |
+| `secondary` (+`-soft`)                           | `#60A5FA`                         | level, links, timer                                                |
+| `success` (+`-soft`)                             | `#22C55E`                         | correct                                                            |
+| `danger` (+`-soft`)                              | `#F43F5E`                         | wrong, last life, save failed                                      |
+| `warning` (+`-soft`)                             | `#FBBF24`                         | time-out, combo, personal best, Coming Soon                        |
+| `text` / `text-2` / `text-3`                     | `#F8FAFC` / `#94A3B8` / `#7486A0` | primary, secondary and tertiary text (`text-3` is 4.6 : 1 on `bg`) |
+| `border` / `border-2` / `border-3`               | `#263449` / `#34465F` / `#4A5F80` | dividers, controls, hover                                          |
+| `focus`                                          | `#93C5FD`                         | focus ring (2 px, offset 2 px)                                     |
+| `scrim`                                          | `rgb(3 6 14 / .72)`               | dialog backdrop                                                    |
+
+Colour is never the only signal:
+
+- **Correct, wrong and time-out** each have their own icon (check, diamond ✕, clock) and their own word.
+- **Lost lives** are drawn outlined and struck through.
+- **The last life** has a text label.
+
+### Typography
+
+| Role                     | Family                  | Notes                                             |
+| ------------------------ | ----------------------- | ------------------------------------------------- |
+| UI (Latin)               | Inter Variable          | self-hosted (`@fontsource-variable/inter`)        |
+| UI (Traditional Chinese) | Noto Sans TC Variable   | self-hosted (`@fontsource-variable/noto-sans-tc`) |
+| Numbers, scores, answers | JetBrains Mono Variable | tabular numerals                                  |
+
+About Noto Sans TC:
+
+- It is about 4.3 MB in total, split into 108 `unicode-range` woff2 subsets. The browser downloads only
+  the subsets that a page actually uses.
+- It is used with `font-display: swap`.
+- There is no CDN dependency; everything works offline and in the Docker production image.
+
+The **game target font** is managed separately by the Phase 2A Target Font Policy
+(`renderer/target-font.ts`):
+
+- It is fixed for each session and decided before the target is measured.
+- If it is not ready in time, an explicit fallback without JetBrains Mono is used.
+
+UI fonts never influence the target.
+
+Sizes:
+
+- Hero title: `clamp(44px, 7.2vw, 88px)`, weight 900.
+- Page titles: `clamp(28px, 3.4vw, 44px)`, weight 800.
+- Body: 15–17 px.
+- Labels: 12–14 px.
+- Stage text: scales with container query units (`cqi`) so it follows the stage's size.
+
+### Spacing, radius, elevation, z-index, motion
+
+- **Spacing:** Tailwind 4 px scale. The prototype values 4, 8, 12, 16, 24, 32, 48 and 64 all fall on it.
+- **Radius:** `sm` 8, `md` 12, `lg` 16, `xl` 24 (and 14 or 18 for options and the stage).
+- **Shadows:** `shadow-1` (cards, toast), `shadow-2` (dialog, launch bar), `shadow-glow` (mobile Play tab).
+- **Z-index** (`:root`): `--z-stage-overlay` 5, `--z-nav` 20, `--z-dialog` 50, `--z-toast` 60, `--z-debug` 70.
+- **Durations:** `--dur-fast` 120 ms, `--dur` 200 ms, `--dur-slow` 360 ms.
+- **Easing:** `ease-out-soft`, `ease-standard`.
+- **Animations:** `view-in`, `pop-in`, `fade-in`, `count-in` (countdown), `fb-in` (feedback), `bump` (score and combo), `pb-in` (best banner), `caret`.
+
+### Breakpoints and variants
+
+| Name               | Media query                        | Purpose                                                           |
+| ------------------ | ---------------------------------- | ----------------------------------------------------------------- |
+| `sm` / `md` / `lg` | 600 / 900 / 1200 px                | site layouts (the prototype's 599 / 899 px container breakpoints) |
+| `phone`            | `max-width: 599.98px` and portrait | game: one-row HUD, full-width stage, answers below                |
+| `land-short`       | landscape and `max-height: 500px`  | game: stage left, answers right, compact HUD                      |
+| `short`            | `max-height: 700px`                | game: shorter answer area                                         |
+| `can-hover`        | `hover: hover` and `pointer: fine` | keyboard hints, hover styles (hidden on touch)                    |
+
+## Components
+
+**Primitives (`src/ui`):**
+
+- `Button` / `ButtonLink`: primary, secondary, ghost and danger variants; sizes sm, md, lg and xl; optional icon and `kbd` hint.
+- `IconButton`: 44 × 44, accessible name required.
+- `Card` / `Panel`.
+- `Badge`: neutral, primary, blue, warn, danger, success and soon tones.
+- `ComingSoon`.
+- `Dialog`: focus moves in, Tab is trapped, Esc closes, focus returns afterwards; it becomes a bottom sheet below 600 px.
+- `Toast`.
+- `ProgressBar`, `SectionHeading`, `StatCard`, `EmptyState`, `LoadingState`.
+- `BrandLogo` / `BrandMark`.
+- `Icon`: an original set of 46 glyphs. `LifeGlyph` is the life icon.
+
+**Site (`src/site`):** `SiteHeader` (navigation, `LanguageSwitcher`, mobile tab bar), `SiteFooter`.
+
+**Game (`src/features/game/components`):**
+
+- HUD: `GameHud` (`LifeIndicator`, `LevelIndicator`, `ComboIndicator`, `ScoreDisplay`, `PersonalBestIndicator`).
+- Stage: `GameStage`, `StageFrame`.
+- Overlays: `CountdownOverlay`, `ReadyOverlay` (includes `ModeSwitchNotice`), `FeedbackOverlay`.
+- Answering: `AnswerArea`, `AnswerOptions`, `AnswerInput`, `NumberKeypad`, `AnswerTimer`.
+- End of run: `GameResult`, `ScoreChart`, `InterruptedView`, `ExitDialog`.
+
+Not created because nothing uses them yet: `Tooltip` and `Tabs`. Native `title` and `aria-label`
+attributes, and radio cards, cover the current needs. They will be added when a page needs them.
