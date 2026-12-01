@@ -1,6 +1,12 @@
 /**
  * Local data management (Phase 2C): export to JSON and scoped clearing.
  *
+ * Export (Review P2-02) is a LOCAL GAME DATA EXPORT, not a system backup: it contains the validated
+ * Classic records / lifetime stats / ruleset bests, the practice history and the settings — not the
+ * recovery / quarantine backups, the full session ledger or the raw storage payloads — and there is no
+ * import. Every read is checked: "no data" and "data that cannot be read" are never confused, so a
+ * failed export is never presented as a successful (empty) one.
+ *
  * Motion Eye OWNS exactly the keys / key prefixes listed in {@link OWNED_KEYS}. Nothing else in the
  * origin's localStorage is read, exported or removed (never `localStorage.clear()`). The locale lives in
  * a cookie and is not part of local data management.
@@ -13,12 +19,25 @@ import {
   STORAGE_KEY,
 } from '@/features/game/infrastructure/storage/local-storage-repository';
 import {
+  createLocalStorageRepository,
+  type StorageLike,
+} from '@/features/game/infrastructure/storage/local-storage-repository';
+import {
+  createPracticeRepository,
   PRACTICE_CONFIG_KEY,
   PRACTICE_HISTORY_BACKUP_PREFIX,
   PRACTICE_HISTORY_KEY,
+  resetPracticeConfigMemory,
 } from '@/features/game/infrastructure/storage/practice-repository';
+import type { GameRecord, LifetimeStats, RulesetBest } from '@/features/game/domain/types';
+import type { PracticeSummary } from '@/features/game/domain/practice-summary';
 import { TUTORIAL_KEY } from '@/features/onboarding/tutorial-progress';
-import { readSettings, SETTINGS_KEY } from '@/features/settings/settings-model';
+import {
+  DEFAULT_SETTINGS,
+  SETTINGS_KEY,
+  validateSettings,
+  type Settings,
+} from '@/features/settings/settings-model';
 
 export const EXPORT_SCHEMA_VERSION = 1;
 export const DATA_CHANGED_EVENT = 'motion-eye:data-changed';
@@ -78,8 +97,17 @@ export function clearLocalData(
   scopes: readonly DataScope[],
   getStorage: () => DataStorage | null = defaultStorage,
 ): ClearResult {
-  const storage = getStorage();
-  if (!storage) return { ok: false, removed: [], failed: ['storage-unavailable'] };
+  let storage: DataStorage | null;
+  try {
+    storage = getStorage();
+  } catch {
+    storage = null;
+  }
+  if (!storage) {
+    // Nothing persisted can be removed; the in-memory practice fallback is the only copy left.
+    if (scopes.includes('practice')) resetPracticeConfigMemory();
+    return { ok: false, removed: [], failed: ['storage-unavailable'] };
+  }
   let keys: string[];
   try {
     keys = ownedKeysPresent(storage, scopes);
@@ -97,89 +125,193 @@ export function clearLocalData(
       failed.push(k);
     }
   }
+  // In-memory copies are part of the scope (Review P2-01): the practice config fallback is forgotten
+  // unless its stored key could not be removed (then storage still holds the truth).
+  if (scopes.includes('practice') && !failed.includes(PRACTICE_CONFIG_KEY))
+    resetPracticeConfigMemory();
   notifyDataChanged();
   return { ok: failed.length === 0, removed, failed };
 }
 
-const parse = (raw: string | null): unknown => {
-  if (raw === null) return null;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return { unreadable: true }; // never export broken raw strings as if they were data
-  }
-};
+export type ExportBlock = 'storage' | 'classic' | 'practice' | 'settings';
+export type ExportIssueKind =
+  | 'unavailable'
+  | 'read-error'
+  | 'parse-error'
+  | 'invalid'
+  | 'unsupported-schema'
+  | 'partial-recovery';
+export interface ExportIssue {
+  readonly block: ExportBlock;
+  readonly kind: ExportIssueKind;
+}
 
 export interface LocalDataExport {
   readonly exportSchemaVersion: typeof EXPORT_SCHEMA_VERSION;
   readonly kind: 'motion-eye-local-data';
   /** Local, unverified client data — never usable as a verified / leaderboard result. */
   readonly verification: 'local-unverified';
+  /** A game data export, not a restorable system backup (no import exists). */
+  readonly scope: 'game-data-export';
+  /** `partial` = some blocks could not be exported (see `issues`); chosen explicitly by the player. */
+  readonly completeness: 'complete' | 'partial';
+  readonly issues: readonly ExportIssue[];
   readonly notice: string;
   readonly exportedAt: string;
   readonly appVersion: string;
   readonly classic: {
-    readonly schemaVersion: number | null;
-    readonly records: unknown;
-    readonly lifetimeStats: unknown;
-    readonly rulesetBests: unknown;
+    readonly schemaVersion: number;
+    readonly records: readonly GameRecord[] | null;
+    readonly lifetimeStats: LifetimeStats | null;
+    readonly rulesetBests: Readonly<Record<string, RulesetBest>> | null;
   };
-  readonly practice: { readonly history: unknown };
-  readonly settings: unknown;
+  readonly practice: { readonly history: readonly PracticeSummary[] | null };
+  readonly settings: Settings | null;
 }
 
-/** Builds the export object from Motion Eye's own keys only (no cookies, no other keys). */
+export type ExportOutcome =
+  | { readonly status: 'success'; readonly data: LocalDataExport; readonly empty: boolean }
+  | {
+      readonly status: 'partial';
+      readonly data: LocalDataExport;
+      readonly issues: readonly ExportIssue[];
+    }
+  | { readonly status: 'failed'; readonly issues: readonly ExportIssue[] };
+
+const NOTICE =
+  'Local, unverified game data exported from this browser. It is not a complete system backup and cannot be imported as verified results.';
+
+/**
+ * Builds the export from Motion Eye's own keys only, through the same validating repositories the game
+ * uses. Missing keys are empty data; unreadable / unparsable / invalid / newer-schema data is an
+ * ISSUE, never "empty". `failed` when nothing could be exported.
+ */
 export function buildExport(
   getStorage: () => DataStorage | null = defaultStorage,
   now: () => Date = () => new Date(),
-): LocalDataExport {
-  const s = getStorage();
-  const get = (k: string) => {
-    try {
-      return s?.getItem(k) ?? null;
-    } catch {
-      return null;
-    }
+): ExportOutcome {
+  let s: DataStorage | null;
+  try {
+    s = getStorage();
+  } catch {
+    s = null;
+  }
+  if (!s) return { status: 'failed', issues: [{ block: 'storage', kind: 'unavailable' }] };
+  const storage: StorageLike = s;
+  const issues: ExportIssue[] = [];
+
+  // Classic — validated (and, if damaged, salvaged) by the repository; reads never write.
+  let classic: LocalDataExport['classic'] = {
+    schemaVersion: SCHEMA_VERSION,
+    records: null,
+    lifetimeStats: null,
+    rulesetBests: null,
   };
-  const classic = parse(get(STORAGE_KEY)) as Record<string, unknown> | null;
-  const practice = parse(get(PRACTICE_HISTORY_KEY)) as Record<string, unknown> | null;
-  return {
+  const repo = createLocalStorageRepository({ getStorage: () => storage, appVersion: APP_VERSION });
+  const health = repo.health();
+  if (health.state === 'ok' || health.state === 'partial') {
+    if (health.state === 'partial') issues.push({ block: 'classic', kind: 'partial-recovery' });
+    const bests: Record<string, RulesetBest> = Object.create(null) as Record<string, RulesetBest>;
+    for (const b of repo.rulesetBests().value) bests[b.rulesetVersion] = b;
+    classic = {
+      schemaVersion: SCHEMA_VERSION,
+      records: repo.list().value,
+      lifetimeStats: repo.lifetimeStats().value,
+      rulesetBests: bests,
+    };
+  } else if (health.state === 'unrecoverable')
+    issues.push({ block: 'classic', kind: 'parse-error' });
+  else if (health.state === 'unsupported')
+    issues.push({ block: 'classic', kind: 'unsupported-schema' });
+  else issues.push({ block: 'classic', kind: 'read-error' });
+
+  // Practice history.
+  let history: readonly PracticeSummary[] | null = null;
+  const practice = createPracticeRepository({ getStorage: () => storage }).list();
+  if (practice.status === 'ok') history = practice.value;
+  else if (practice.error === 'corrupted') {
+    // Valid sessions only; nothing valid is "unknown", never an empty history.
+    history = practice.value.length ? practice.value : null;
+    issues.push({
+      block: 'practice',
+      kind: practice.value.length ? 'partial-recovery' : 'invalid',
+    });
+  } else
+    issues.push({
+      block: 'practice',
+      kind: practice.error === 'unknown-version' ? 'unsupported-schema' : 'read-error',
+    });
+
+  // Settings — a missing key is the defaults; a broken value is an issue (not silently defaults).
+  let settings: Settings | null = null;
+  try {
+    const raw = storage.getItem(SETTINGS_KEY);
+    if (raw === null) settings = DEFAULT_SETTINGS;
+    else {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        const ok =
+          typeof parsed === 'object' &&
+          parsed !== null &&
+          (parsed as { version?: unknown }).version === 1;
+        if (ok) settings = validateSettings(parsed);
+        else issues.push({ block: 'settings', kind: 'invalid' });
+      } catch {
+        issues.push({ block: 'settings', kind: 'parse-error' });
+      }
+    }
+  } catch {
+    issues.push({ block: 'settings', kind: 'read-error' });
+  }
+
+  const nothing = classic.records === null && history === null && settings === null;
+  if (nothing) return { status: 'failed', issues };
+  const data: LocalDataExport = {
     exportSchemaVersion: EXPORT_SCHEMA_VERSION,
     kind: 'motion-eye-local-data',
     verification: 'local-unverified',
-    notice:
-      'Local, unverified data exported from this browser. It cannot be imported as verified results.',
+    scope: 'game-data-export',
+    completeness: issues.length ? 'partial' : 'complete',
+    issues,
+    notice: NOTICE,
     exportedAt: now().toISOString(),
     appVersion: APP_VERSION,
-    classic: {
-      schemaVersion: typeof classic?.version === 'number' ? classic.version : SCHEMA_VERSION,
-      records: classic?.records ?? [],
-      lifetimeStats: classic?.lifetimeStats ?? null,
-      rulesetBests: classic?.rulesetBests ?? {},
-    },
-    practice: { history: practice?.sessions ?? [] },
-    settings: readSettings(s),
+    classic,
+    practice: { history },
+    settings,
+  };
+  if (issues.length) return { status: 'partial', data, issues };
+  return {
+    status: 'success',
+    data,
+    empty: (classic.records?.length ?? 0) === 0 && (history?.length ?? 0) === 0,
   };
 }
 
-/** `motion-eye-backup-YYYY-MM-DD.json` (local date). */
+/** `motion-eye-export-YYYY-MM-DD.json` (local date). */
 export function exportFileName(d: Date = new Date()): string {
   const p = (n: number) => String(n).padStart(2, '0');
-  return `motion-eye-backup-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.json`;
+  return `motion-eye-export-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}.json`;
 }
 
-/** Triggers a JSON download in the browser (player-initiated only). */
-export function downloadExport(data: LocalDataExport = buildExport()): string {
+/**
+ * Starts a JSON download in the browser (player-initiated only). Returns the file name; throws when
+ * the download could not be started. Starting a download does NOT prove the file was saved.
+ */
+export function downloadExport(data: LocalDataExport): string {
   const name = exportFileName();
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } finally {
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
   return name;
 }
 

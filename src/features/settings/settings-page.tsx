@@ -7,10 +7,13 @@
 import { useCallback, useState } from 'react';
 import { useHydrated } from '@/lib/use-hydrated';
 import {
+  buildExport,
   clearLocalData,
   downloadExport,
   type ClearResult,
   type DataScope,
+  type ExportIssue,
+  type LocalDataExport,
 } from '@/features/data/local-data';
 import { useLocalProfile } from '@/features/profile/use-local-profile';
 import { useI18n } from '@/i18n/i18n-provider';
@@ -44,6 +47,8 @@ export function SettingsPage() {
   const canVibrate = mounted && hapticsSupported();
   const canAudio = mounted && audioSupported();
   const [confirm, setConfirm] = useState<ClearAction | null>(null);
+  /** Result of the last export attempt (shown inline; inside the clear dialog too). */
+  const [exportState, setExportState] = useState<ExportState | null>(null);
   const [toast, setToast] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
 
@@ -55,6 +60,7 @@ export function SettingsPage() {
   const runClear = (action: ClearAction) => {
     const r: ClearResult = clearLocalData(SCOPES[action]);
     setConfirm(null);
+    setExportState(null);
     setToast(
       r.ok
         ? { text: t(`settings.data.done.${action}` as MessageKey), tone: 'success' }
@@ -62,14 +68,35 @@ export function SettingsPage() {
     );
   };
 
-  const exportData = () => {
+  /** Starts the download; a failure to START it is reported (a started one is not proof of a file). */
+  const download = (data: LocalDataExport, empty: boolean) => {
     try {
-      const name = downloadExport();
+      const name = downloadExport(data);
+      setExportState({ kind: 'done', name, empty, partial: data.completeness === 'partial' });
       setToast({ text: t('settings.data.exported', { name }), tone: 'success' });
     } catch {
+      setExportState({ kind: 'failed', issues: [{ block: 'storage', kind: 'unavailable' }] });
       setToast({ text: t('settings.data.exportFailed'), tone: 'error' });
     }
   };
+
+  /** Export never clears anything and never closes the clear dialog: two separate player actions. */
+  const exportData = () => {
+    const outcome = buildExport();
+    if (outcome.status === 'failed') {
+      setExportState({ kind: 'failed', issues: outcome.issues });
+      setToast({ text: t('settings.data.exportFailed'), tone: 'error' });
+    } else if (outcome.status === 'partial')
+      setExportState({ kind: 'partial', data: outcome.data, issues: outcome.issues });
+    else download(outcome.data, outcome.empty);
+  };
+  const exportPanel = exportState && (
+    <ExportStatus
+      state={exportState}
+      onContinue={(data) => download(data, false)}
+      onCancel={() => setExportState(null)}
+    />
+  );
 
   return (
     <SitePage>
@@ -248,6 +275,7 @@ export function SettingsPage() {
             </Button>
           </div>
           <p className="text-text-2 mt-2 text-[13px]">{t('settings.data.exportNote')}</p>
+          {confirm === null && exportPanel}
           <ul className="mt-5 flex flex-col gap-2">
             {(['classic', 'practice', 'tutorial', 'all'] as const).map((a) => (
               <li
@@ -285,13 +313,19 @@ export function SettingsPage() {
         title={confirm ? t(`settings.data.${confirm}.confirmTitle` as MessageKey) : ''}
         icon="alert"
         tone={confirm === 'settings' || confirm === 'tutorial' ? 'warn' : 'danger'}
-        onClose={() => setConfirm(null)}
+        onClose={() => {
+          setConfirm(null);
+          setExportState(null);
+        }}
         testId="clear-dialog"
         actions={
           <>
             <Button
               variant="secondary"
-              onClick={() => setConfirm(null)}
+              onClick={() => {
+                setConfirm(null);
+                setExportState(null);
+              }}
               data-autofocus
               data-testid="clear-cancel"
             >
@@ -319,17 +353,101 @@ export function SettingsPage() {
               <button
                 type="button"
                 onClick={exportData}
+                data-testid="clear-export"
                 className="text-secondary mt-3 inline-flex min-h-11 items-center gap-1.5 font-semibold underline"
               >
                 <Icon name="download" className="size-4" />
                 {t('settings.data.exportFirst')}
               </button>
             )}
+            {exportPanel}
           </>
         )}
       </Dialog>
       <Toast message={toast?.text ?? null} tone={toast?.tone ?? 'success'} onDone={clearToast} />
     </SitePage>
+  );
+}
+
+type ExportState =
+  | { kind: 'done'; name: string; empty: boolean; partial: boolean }
+  | { kind: 'failed'; issues: readonly ExportIssue[] }
+  | { kind: 'partial'; data: LocalDataExport; issues: readonly ExportIssue[] };
+
+/** Inline export result: success / empty / failed, or the explicit partial-export confirmation. */
+function ExportStatus({
+  state,
+  onContinue,
+  onCancel,
+}: {
+  state: ExportState;
+  onContinue: (data: LocalDataExport) => void;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const blocks = (issues: readonly ExportIssue[]) =>
+    [...new Set(issues.map((i) => t(`settings.data.block.${i.block}` as MessageKey)))].join('、');
+  if (state.kind === 'done')
+    return (
+      <p
+        role="status"
+        data-testid="export-status"
+        data-state={state.partial ? 'partial-done' : state.empty ? 'empty' : 'success'}
+        className="bg-success-soft text-text mt-3 rounded-md p-3 text-[13px]"
+      >
+        {t('settings.data.exportStarted', { name: state.name })}{' '}
+        {state.empty && t('settings.data.exportEmpty')}{' '}
+        {state.partial && t('settings.data.exportPartialDone')}{' '}
+        {t('settings.data.exportUnverified')}
+      </p>
+    );
+  if (state.kind === 'failed')
+    return (
+      <div
+        role="alert"
+        data-testid="export-status"
+        data-state="failed"
+        className="bg-danger-soft border-danger/40 text-text mt-3 flex gap-2 rounded-md border p-3 text-[13px]"
+      >
+        <Icon name="alert" className="text-danger mt-0.5 size-4 flex-none" />
+        <p>
+          <b className="block">{t('settings.data.exportFailedTitle')}</b>
+          {t('settings.data.exportFailedBody', { blocks: blocks(state.issues) })}
+        </p>
+      </div>
+    );
+  return (
+    <div
+      role="alert"
+      data-testid="export-partial"
+      className="bg-warning-soft border-warning/40 text-text mt-3 rounded-md border p-3 text-[13px]"
+    >
+      <p className="flex gap-2">
+        <Icon name="alert" className="text-warning mt-0.5 size-4 flex-none" />
+        <span>
+          <b className="block">{t('settings.data.exportPartialTitle')}</b>
+          {t('settings.data.exportPartialBody', { blocks: blocks(state.issues) })}
+        </span>
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={onCancel}
+          data-testid="export-partial-cancel"
+        >
+          {t('settings.data.cancel')}
+        </Button>
+        <Button
+          size="sm"
+          icon="download"
+          onClick={() => onContinue(state.data)}
+          data-testid="export-partial-continue"
+        >
+          {t('settings.data.exportPartialContinue')}
+        </Button>
+      </div>
+    </div>
   );
 }
 

@@ -434,7 +434,7 @@ export const en: Record<MessageKey, string> = {
   'profile.bests': 'Personal bests',
   'profile.currentBest': 'Best score ({ruleset}, current rules)',
   'profile.careerBest': 'All-time best score',
-  'profile.careerBestNote': 'Across all rule versions',
+  'profile.careerBestNote': 'All rule versions · historical reference only',
   'profile.highestLevel': 'Highest level cleared',
   'profile.maxCombo': 'Longest combo',
   'profile.fastest': 'Fastest successful read',
@@ -493,6 +493,8 @@ export const en: Record<MessageKey, string> = {
   'history.sort.oldest': 'Oldest',
   'history.sort.score': 'Top score',
   'history.sort.accuracy': 'Top accuracy',
+  'history.crossRuleset':
+    'Scores from different ruleset versions may reflect different difficulty and scoring conditions and are shown for historical reference only.',
   'history.allRulesets': 'All versions',
   'history.count': 'Showing {shown} of {n} (the latest {max} runs are kept)',
   'history.loadMore': 'Load more',
@@ -559,12 +561,29 @@ export const en: Record<MessageKey, string> = {
     "All records live in this browser only. Clearing removes Motion Eye's own data only, never other sites' data.",
   'settings.data.summary':
     '{games} official runs · {records} recent records stored · {practice} practice summaries',
-  'settings.data.export': 'Export data (JSON)',
+  'settings.data.export': 'Export game data (JSON)',
   'settings.data.exportNote':
-    'The export is unverified local data for backup only. Importing is not offered, and it can never become a verified ranking result.',
-  'settings.data.exported': 'Downloaded {name}',
-  'settings.data.exportFailed': 'The data could not be exported.',
-  'settings.data.exportFirst': 'Export a backup first',
+    'The export is unverified local game data (Classic records, career stats, bests per ruleset, practice history and settings). It is not a complete system backup: recovery backups and raw storage are not included, importing is not offered, and it can never become a verified ranking result.',
+  'settings.data.exported': 'Download started: {name}',
+  'settings.data.exportFailed': 'The data could not be exported; no file was created.',
+  'settings.data.exportFirst': 'Export game data first',
+  'settings.data.exportStarted': 'Export file created and download started: {name}.',
+  'settings.data.exportEmpty': 'There are no game records yet; the file contains settings only.',
+  'settings.data.exportPartialDone':
+    'This is a partial export; the file lists the blocks that could not be exported.',
+  'settings.data.exportUnverified':
+    'Please check that the file was saved; it contains unverified local data.',
+  'settings.data.exportFailedTitle': 'Export failed',
+  'settings.data.exportFailedBody':
+    'Could not read: {blocks}. No file was created and your data is still in this browser — do not treat this as a backup.',
+  'settings.data.exportPartialTitle': 'Only part of your data can be exported',
+  'settings.data.exportPartialBody':
+    'These blocks could not be read completely: {blocks}. You can export only the data that could be verified (the file is marked as a partial export), or cancel.',
+  'settings.data.exportPartialContinue': 'Export partial data anyway',
+  'settings.data.block.storage': 'browser storage',
+  'settings.data.block.classic': 'Classic records',
+  'settings.data.block.practice': 'practice history',
+  'settings.data.block.settings': 'settings',
   'settings.data.cancel': 'Cancel',
   'settings.data.irreversible': 'This cannot be undone.',
   'settings.data.failed': 'Some data could not be deleted. Please try again.',
@@ -575,10 +594,11 @@ export const en: Record<MessageKey, string> = {
   'settings.data.classic.confirmTitle': 'Clear Classic records?',
   'settings.data.classic.confirmBody':
     'Deletes: all Classic recent runs, career statistics, bests of every rule version and their corrupted / quarantine backups. Practice history, tutorial progress and settings are kept.',
-  'settings.data.practice.title': 'Practice history',
-  'settings.data.practice.desc': 'Practice summaries and your last practice setup.',
-  'settings.data.practice.action': 'Clear practice history',
-  'settings.data.practice.confirmTitle': 'Clear practice history?',
+  'settings.data.practice.title': 'Practice data',
+  'settings.data.practice.desc':
+    'Practice history (summaries and their backups) and your last practice setup.',
+  'settings.data.practice.action': 'Clear practice data',
+  'settings.data.practice.confirmTitle': 'Clear practice data?',
   'settings.data.practice.confirmBody':
     'Deletes: all practice summaries, their backups and your last practice setup. Classic records, tutorial progress and settings are kept.',
   'settings.data.tutorial.title': 'Tutorial progress',
@@ -601,7 +621,7 @@ export const en: Record<MessageKey, string> = {
   'settings.data.all.confirmBody':
     "Deletes all of Motion Eye's data in this browser: Classic records and career stats, bests of every rule version, practice history and setup, tutorial progress, settings, and every corrupted / quarantine backup. Other sites' data is not touched. The language cookie is kept.",
   'settings.data.done.classic': 'Classic records cleared.',
-  'settings.data.done.practice': 'Practice history cleared.',
+  'settings.data.done.practice': 'Practice history and practice setup cleared.',
   'settings.data.done.tutorial': 'Tutorial progress reset.',
   'settings.data.done.settings': 'Settings reset to defaults.',
   'settings.data.done.all': 'All Motion Eye local data cleared.',

@@ -116,11 +116,15 @@ describe('Practice repository (isolated from Classic)', () => {
 
   it('a damaged history is backed up (verified) before it is replaced; newer versions are read-only', () => {
     const s = new FullMemoryStorage();
-    const repo = createPracticeRepository({ getStorage: () => s, now: () => 42 });
+    const repo = createPracticeRepository({
+      getStorage: () => s,
+      now: () => 42,
+      randomId: () => 'id1',
+    });
     s.setItem(PRACTICE_HISTORY_KEY, '{nope');
     expect(repo.list()).toMatchObject({ status: 'failed', error: 'corrupted', value: [] });
     expect(repo.save(summary(1)).status).toBe('saved');
-    expect(s.getItem(`${PRACTICE_HISTORY_BACKUP_PREFIX}42`)).toBe('{nope');
+    expect(s.getItem(`${PRACTICE_HISTORY_BACKUP_PREFIX}42:id1`)).toBe('{nope'); // P2-03 key format
     s.setItem(PRACTICE_HISTORY_KEY, JSON.stringify({ version: 9, sessions: [] }));
     expect(repo.save(summary(2))).toEqual({ status: 'failed', error: 'unknown-version' });
   });
@@ -186,11 +190,17 @@ describe('Settings model', () => {
 describe('Local data export', () => {
   it('contains the versioned, unverified data of Motion Eye only', () => {
     const s = fullStore();
-    const e = buildExport(
+    const outcome = buildExport(
       () => s,
       () => new Date('2026-12-01T03:00:00Z'),
     );
+    expect(outcome).toMatchObject({ status: 'success', empty: false });
+    if (outcome.status !== 'success') throw new Error('unreachable');
+    const e = outcome.data;
     expect(e).toMatchObject({
+      scope: 'game-data-export',
+      completeness: 'complete',
+      issues: [],
       exportSchemaVersion: 1,
       kind: 'motion-eye-local-data',
       verification: 'local-unverified',
@@ -198,9 +208,9 @@ describe('Local data export', () => {
       classic: { schemaVersion: 2, lifetimeStats: { totalGames: 1 } },
       settings: { soundEnabled: true },
     });
-    expect((e.classic.records as unknown[]).length).toBe(1);
-    expect(Object.keys(e.classic.rulesetBests as object)).toEqual(['gbs-0.1']);
-    expect((e.practice.history as unknown[]).length).toBe(1);
+    expect(e.classic.records).toHaveLength(1);
+    expect(Object.keys(e.classic.rulesetBests ?? {})).toEqual(['gbs-0.1']);
+    expect(e.practice.history).toHaveLength(1);
     const json = JSON.stringify(e);
     expect(json).not.toContain('keep-me');
     expect(json).not.toContain('not ours');
@@ -208,8 +218,8 @@ describe('Local data export', () => {
     expect(json).not.toContain('cookie');
   });
 
-  it('file name is motion-eye-backup-YYYY-MM-DD.json', () => {
-    expect(exportFileName(new Date(2026, 0, 5))).toBe('motion-eye-backup-2026-01-05.json');
+  it('file name is motion-eye-export-YYYY-MM-DD.json (an export, not a system backup)', () => {
+    expect(exportFileName(new Date(2026, 0, 5))).toBe('motion-eye-export-2026-01-05.json');
   });
 });
 

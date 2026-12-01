@@ -15,6 +15,7 @@ import {
 } from '../../domain/practice';
 import { validatePracticeSummary, type PracticeSummary } from '../../domain/practice-summary';
 import type { LoadOutcome, SaveOutcome, StorageErrorKind } from '../../domain/types';
+import { createBackupKey, defaultBackupId, type IdGenerator } from './backup-key';
 import type { StorageLike } from './local-storage-repository';
 
 export const PRACTICE_CONFIG_KEY = 'motion-eye:practice:config';
@@ -36,11 +37,16 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 let memoryConfig: PracticeConfig | null = null;
 
 export function createPracticeRepository(
-  options: { getStorage?: () => StorageLike | null; now?: () => number } = {},
+  options: {
+    getStorage?: () => StorageLike | null;
+    now?: () => number;
+    randomId?: IdGenerator;
+  } = {},
 ): PracticeRepository {
   const getStorage =
     options.getStorage ?? (() => (typeof window === 'undefined' ? null : window.localStorage));
   const now = options.now ?? (() => Date.now());
+  const randomId = options.randomId ?? defaultBackupId;
   const storage = (): StorageLike | null => {
     try {
       return getStorage();
@@ -125,8 +131,14 @@ export function createPracticeRepository(
       const s = storage();
       if (!s) return { status: 'failed', error: 'unavailable' };
       if (r.kind === 'corrupted') {
-        const key = `${PRACTICE_HISTORY_BACKUP_PREFIX}${now()}`;
         try {
+          const key = createBackupKey(
+            PRACTICE_HISTORY_BACKUP_PREFIX,
+            now(),
+            randomId,
+            (k) => s.getItem(k) !== null,
+          );
+          if (key === null) return { status: 'failed', error: 'backup-failed' };
           s.setItem(key, r.raw);
           if (s.getItem(key) !== r.raw) return { status: 'failed', error: 'backup-failed' };
         } catch {
@@ -162,7 +174,14 @@ export function createPracticeRepository(
   };
 }
 
-/** Test helper: forget the in-memory fallback config. */
-export function resetPracticeMemoryConfig(): void {
+/**
+ * Forgets the in-memory fallback config of EVERY repository instance (module scope), so the next
+ * `loadConfig()` returns what storage holds, or the default (Review P2-01). Called by local data
+ * management when the practice scope is cleared; never writes anything.
+ */
+export function resetPracticeConfigMemory(): void {
   memoryConfig = null;
 }
+
+/** @deprecated test alias of {@link resetPracticeConfigMemory}. */
+export const resetPracticeMemoryConfig = resetPracticeConfigMemory;
