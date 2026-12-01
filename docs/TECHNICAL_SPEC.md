@@ -1,4 +1,4 @@
-# Technical Specification — Phase 2A
+# Technical Specification — Phase 2A–2C
 
 ## 1. Stack
 
@@ -395,7 +395,65 @@ unknown version is read-only.
   - otherwise the gap to the best.
 - Nothing is written before the run completes.
 
-## 12. Known technical limitations
+## 12. Phase 2C — offline MVP
+
+### Routes
+
+| Route                 | Page                                        | Notes                                             |
+| --------------------- | ------------------------------------------- | ------------------------------------------------- |
+| `/practice`           | `features/practice/practice-setup-page.tsx` | config read after hydration (no SSR mismatch)     |
+| `/practice/play`      | `GameScreen mode="practice"`                | same layout, practice HUD / pause dialog / result |
+| `/profile`            | `features/profile/profile-page.tsx`         | overview                                          |
+| `/history`            | `features/profile/history-page.tsx`         | `?view=practice` for practice history             |
+| `/settings`           | `features/settings/settings-page.tsx`       | settings + local data                             |
+| `/how-to-play`        | `features/help/how-to-play-page.tsx`        | numbers from `difficulty.ts` / `scoring.ts`       |
+| `/dev/layout-fixture` | harness-only (404 otherwise)                | unchanged from 2B                                 |
+
+### Mode Policy and practice engine
+
+- `domain/mode-policy.ts`: `ModePolicy { questionSpec(level), levelAfter, usesLives, awardsPoints,
+roundLimit, canPause, canFinishEarly }`. `classicPolicy` reproduces the GBS v0.1 decisions exactly
+  (every Phase 2A/2B Classic test passes unchanged); `practicePolicy(config)` returns a fixed spec.
+- `GameEngine` (one class): `policy` selected from `config.mode`; new phase
+  `PAUSED { reason, pausedAt }` (practice only); `pause(reason)`, `resume()` (→ COUNTDOWN 3),
+  `finish()` (→ COMPLETED, idempotent); `pausedMs`, `completedBy`; `AnswerResult.responseMs`
+  (window opened → submission; `null` for time-outs). `gameDurationMs` excludes paused time.
+  `DirectionRule` gained `rtl` via `PracticeDirectionRule` (Classic table unchanged).
+- `GameController`: `start({ practice })`, `pause`, `resume`, `finishPractice`; `interrupt()` maps
+  `visibility-hidden` / `stage-resized` / `orientation-change` to a pause for practice (Classic
+  unchanged); pause cancels every session timer + playback (`GameSession.cancelPending`) and clears
+  the target; resume re-baselines the stage. No deadline timer is armed for a non-finite deadline.
+  Commit routes by mode: practice → `practiceRepository.save(PracticeSummary)`, Classic →
+  `repository.save(result)`. Snapshot: `mode`, `practice { config, pauseReason, summary }`.
+- `domain/practice.ts` (config, validation, presets), `domain/practice-summary.ts` (summary, average
+  definition, validation). Details: `docs/PRACTICE_MODE_SPEC.md`.
+
+### Storage, settings, data management
+
+- TD-03 recovery and `health()` in `local-storage-repository.ts`; practice storage in
+  `practice-repository.ts`; settings in `features/settings/settings-model.ts` + `settings-store.ts`
+  (external store, document attributes, boot script); export / scoped clear in
+  `features/data/local-data.ts` with a same-tab `motion-eye:data-changed` event. Details:
+  `docs/LOCAL_DATA_SPEC.md`.
+- Sound: `lib/audio.ts` (Web Audio synthesis, one context, created / resumed only in a user gesture by
+  `SettingsRuntime` or the settings toggle); triggers decided purely in
+  `hooks/use-feedback-effects.ts` (`feedbackEffects(prev, next)`): countdown digits, settled answers,
+  level-up, game over / new best — never READY / PLAYING. Haptics: `lib/haptics.ts`.
+- Reduced motion: CSS for `html[data-motion=reduced]` mirrors the `prefers-reduced-motion` block;
+  JS decorations use `prefersReducedMotion()` (setting OR system). The renderer is not affected.
+- High contrast: token overrides on `html[data-contrast=high]`, reset inside `[data-stage-standard]`
+  (the stage), verified by E2E (stage background / border and target colour / font / size identical).
+
+### Accessibility & keyboard (Phase 2B debts closed)
+
+- TD-07: option names `"{value}, {spelled}, option {n}"`; key hint via CSS `content: attr(data-kbd)`
+  (`components/option-label.tsx`), used by Classic, Practice and the tutorial.
+- Held Enter on a focused game button is ignored after the first press (auto-repeat), so a keypad key
+  cannot type repeatedly and Confirm cannot reach the next round.
+- Tutorial: shares `mayHandleShortcut`; a cancelled fixation wait is settled (`attempt.wake`).
+- Practice: `Esc` / `P` pause through the same keyboard policy; the pause dialog is modal.
+
+## 13. Known technical limitations
 
 - Docker cannot run in the agent's development environment (no registry access); the Docker flows are
   verified by the GitHub Actions jobs `docker-dev`, `docker-prod` and `docker-e2e`. See TEST_REPORT.md.

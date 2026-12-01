@@ -117,3 +117,17 @@ No speed bonus.
   the **current** ruleset only (or "尚無紀錄" when there is none). Bests of every ruleset are kept
   (`rulesetBests`) for a future profile page. Lifetime totals (games, answers, play time …) are counted
   across all rulesets and are not reset by a ruleset update.
+
+## 9. Practice mode (Phase 2C) — not part of GBS
+
+Practice is written down here because CLAUDE.md requires every mode's rules before implementation.
+Full specification: [PRACTICE_MODE_SPEC.md](PRACTICE_MODE_SPEC.md).
+
+- Uses the same engine through a Mode Policy; **no GBS value above changes** and the ruleset stays
+  `gbs-0.1`. Practice results are never recorded with a ruleset best or in lifetime statistics.
+- Fixed player-chosen difficulty: base time 480–3000 ms (never faster than the Classic minimum),
+  2–8 digits, direction LTR / RTL / random, height centre / random, choice or typed answers.
+- Answer window: off (no deadline), standard (= the Classic 5 s / 8 s above) or custom 2–15 s.
+- No lives, no level-up, no points, no combo multiplier (the streak is shown only).
+- Round limit 10 / 20 / 50 / unlimited; pause voids the open question; resume starts a new countdown.
+- Practice presets and custom timers are **untested practice tools**, not balanced modes (TD-09).

@@ -1,4 +1,4 @@
-# Test Report — Phase 2B (prototype UI/UX)
+# Test Report — Phase 2C (complete offline MVP) · Phase 2B history below
 
 - **Date:** 2026-12-01
 - **Branch / PR:** `feat/phase-2b-game-ui` · PR #2
@@ -11,7 +11,41 @@
   - **FAIL** = executed and failed
   - **NOT RUN** = not executed (never reported as PASS)
 
-## Phase 2B review fixes (latest)
+## Phase 2C — complete offline MVP (latest)
+
+Branch `feat/phase-2c-offline-mvp`. Details: `docs/PHASE_2C_IMPLEMENTATION.md`.
+
+| Check                                                                                                                                                            | Where                   | Result                                                                                            |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`                                                                                                                                 | local + CI              | **PASS**                                                                                          |
+| `pnpm format:check` / `pnpm lint` / `pnpm typecheck`                                                                                                             | local + CI              | **PASS**                                                                                          |
+| `pnpm test` — 435 tests in 35 files (322 before + 113 new / changed-scope)                                                                                       | local + CI + Docker dev | **PASS 435 / 435**                                                                                |
+| `pnpm test:quality` — 21,000 sets                                                                                                                                | local                   | **PASS** — R1–R4 0, R5 99.71 %, fallbacks 0                                                       |
+| Practice choice options at 2–8 digits (R1–R4)                                                                                                                    | unit                    | **PASS** (60 questions per length)                                                                |
+| `pnpm build` (no harness)                                                                                                                                        | local + CI              | **PASS** — 12 routes; `/dev/layout-fixture` 404; debug panel / fixture code not in `.next/static` |
+| `pnpm test:e2e` — 54 specs (38 before + 16 Phase 2C)                                                                                                             | local + CI + Docker E2E | **PASS 54 / 54**                                                                                  |
+| axe-core in Chromium: `/practice`, `/profile`, `/history`, `/history?view=practice`, `/settings`, `/how-to-play`, `/tutorial`, `/play` (TD-07 exception removed) | E2E                     | **PASS** — 0 violations                                                                           |
+| `pnpm screenshots` — 34 Phase 2B + 12 review + 29 Phase 2C                                                                                                       | local                   | **PASS** (captures, not approved baselines)                                                       |
+| Docker dev / prod / E2E jobs                                                                                                                                     | GitHub Actions          | see the PR (run on the final commit)                                                              |
+| Real iOS / Android, WebKit, Firefox, real screen readers, real vibration / iOS audio                                                                             | —                       | **NOT RUN**                                                                                       |
+
+New unit / component test files: `practice.test.ts` (37), `practice-controller.test.ts` (11),
+`storage-recovery.test.ts` (12), `local-data.test.ts` (18), `settings-runtime.test.ts` (12),
+`profile.test.tsx` (14); `tutorial-lifecycle.test.tsx` +9 (keyboard policy, cancellable wait).
+Changed by intent (Practice became available; TD-07 names): `modes.test.ts`, `site-ui.test.tsx`
+(future features 4 → 3, Practice live), option-name lookups in 4 files, `translate.test.ts`.
+
+E2E `phase-2c.spec.ts` (16): home / selection → Practice · custom speed & digits + choice ·
+typed + no time limit · pause / resume · 10-round result + isolation from official records ·
+unlimited + end + again · Classic → Profile / History update · history sort / filter / detail +
+progress charts · settings persistence, language, sound, reduced motion, contrast · high contrast never
+changes the stage · export JSON + scoped clear with confirmation and UI sync · held Enter on a keypad key ·
+axe on new pages · How to Play from configuration · @mobile 8-digit practice + pause button · @mobile
+Profile / History / Settings / Practice / How to Play without horizontal overflow.
+Changed: `phase-2b.spec.ts` (unavailable-mode example Practice → Time Attack),
+`phase-2b-review.spec.ts` (axe exception removed).
+
+## Phase 2B review fixes
 
 Details per issue: `docs/PHASE_2B_REVIEW_FIXES.md`.
 
