@@ -1,0 +1,32 @@
+import type { ReactNode } from 'react';
+import { Icon, type IconName } from './icons';
+
+export function StatCard({
+  label,
+  value,
+  sub,
+  icon,
+  testId,
+}: {
+  label: string;
+  value: ReactNode;
+  sub?: ReactNode | undefined;
+  icon?: IconName | undefined;
+  testId?: string | undefined;
+}) {
+  return (
+    <div className="bg-surface border-border flex flex-col gap-1.5 rounded-md border px-5 py-[18px]">
+      <dt className="text-text-2 flex items-center gap-1.5 text-[13.5px] font-semibold">
+        {icon && <Icon name={icon} className="size-4" />}
+        {label}
+      </dt>
+      <dd
+        className="m-0 font-mono text-[28px] leading-[1.1] font-bold whitespace-nowrap tabular-nums"
+        data-testid={testId}
+      >
+        {value}
+      </dd>
+      {sub && <dd className="text-text-3 m-0 text-[13px]">{sub}</dd>}
+    </div>
+  );
+}
