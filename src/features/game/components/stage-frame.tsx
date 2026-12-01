@@ -15,7 +15,7 @@ export function StageFrame({
   phase,
   children,
 }: {
-  frameRef: RefObject<HTMLDivElement | null>;
+  frameRef: RefObject<HTMLElement | null>;
   layerRef: RefObject<HTMLDivElement | null>;
   targetRef: RefObject<HTMLDivElement | null>;
   showFixation: boolean;
@@ -24,11 +24,13 @@ export function StageFrame({
   children?: ReactNode;
 }) {
   return (
-    <div
+    // A labelled region (not role="img"): the stage hosts interactive children (tutorial card,
+    // overlays with live status) that must stay in the accessibility tree. Purely visual parts
+    // (ticks, fixation mark, the moving target) are aria-hidden individually.
+    <section
       ref={frameRef}
       data-testid="stage"
       data-phase={phase}
-      role="img"
       aria-label={label}
       className="border-border-2 bg-stage phone:w-full phone:rounded-[14px] @container/stage relative aspect-[5/3] w-[min(100cqw,calc(100cqh*5/3))] overflow-hidden rounded-[18px] border"
     >
@@ -79,13 +81,13 @@ export function StageFrame({
         />
       </div>
       {children}
-    </div>
+    </section>
   );
 }
 
 /** Keeps the logical layer scaled to the frame's displayed width. Returns a cleanup function. */
 export function scaleLayerToFrame(
-  frame: HTMLDivElement,
+  frame: HTMLElement,
   layer: HTMLDivElement,
   onResize?: (width: number, height: number) => void,
 ): () => void {
