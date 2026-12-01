@@ -9,7 +9,7 @@ import type { RefObject } from 'react';
 import { GameController } from '../application/game-controller';
 import type { StartOptions } from '../application/game-controller';
 import type { InputKey } from '../domain/answer-validator';
-import type { Renderer } from '../domain/types';
+import type { InterruptionReason, Renderer } from '../domain/types';
 import { createBrowserClock } from '../infrastructure/clock/browser-clock';
 import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
 import { APP_VERSION } from '@/config/app';
@@ -32,6 +32,8 @@ export interface GameCommands {
   now(): number;
   debugSettle(kind: 'correct' | 'wrong' | 'timeout'): void;
   debugContent(): string | null;
+  /** Debug sessions only (UI acceptance): simulate an interruption. */
+  debugInterrupt(reason: InterruptionReason): void;
 }
 
 export interface StageHandle {
@@ -123,6 +125,10 @@ export function useGameSession(initialOptions: StartOptions): GameSessionHandle 
         controllerRef.current?.debugSettle(k);
       },
       debugContent: () => controllerRef.current?.debugContent() ?? null,
+      debugInterrupt: (reason) => {
+        const c = controllerRef.current;
+        if (c && c.getSnapshot().isDebug) c.interrupt(reason);
+      },
     }),
     [],
   );

@@ -91,6 +91,11 @@ export interface GameSnapshot {
   readonly save: SaveStatus;
   readonly interruption: InterruptionReason | null;
   readonly motion: MotionDiagnostics | null;
+  /**
+   * Settled answers of the finished run (COMPLETED / GAME_OVER only, else null) — for the result
+   * screen's score chart. Never contains an unsettled question, so it reveals nothing in play.
+   */
+  readonly answerLog: readonly AnswerResult[] | null;
 }
 
 export const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze<GameSnapshot>({
@@ -110,6 +115,7 @@ export const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze<GameSnapshot>({
   save: { status: 'not-saved' },
   interruption: null,
   motion: null,
+  answerLog: null,
 });
 
 type Listener = (snapshot: GameSnapshot) => void;
@@ -470,6 +476,7 @@ export class GameController {
       save: this.save,
       interruption: p.name === 'INTERRUPTED' ? p.reason : null,
       motion: this.motion,
+      answerLog: p.name === 'COMPLETED' || p.name === 'GAME_OVER' ? engine.answerLog : null,
     });
   }
 }

@@ -4,11 +4,18 @@ import { inputKeyFromKeyboard } from '../domain/answer-validator';
 import type { GameCommands } from './use-game-session';
 import type { GameStore } from '../stores/game-store';
 
-/** Desktop shortcuts: 1–4 for options; digits / Backspace / Delete / Enter for typed answers. */
-export function useGameKeyboard(store: GameStore, commands: GameCommands): void {
+/**
+ * Desktop shortcuts: 1–4 for options; digits / Backspace / Delete / Enter for typed answers.
+ * `isBlocked()` (e.g. the exit dialog is open) disables answering by keyboard — it never pauses time.
+ */
+export function useGameKeyboard(
+  store: GameStore,
+  commands: GameCommands,
+  isBlocked: () => boolean = () => false,
+): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || isBlocked()) return;
       const s = store.getState().snapshot;
       if (s.phase !== 'ANSWERING' || !s.question) return;
       if (s.question.answerMode === 'choice') {
@@ -35,5 +42,5 @@ export function useGameKeyboard(store: GameStore, commands: GameCommands): void 
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [store, commands]);
+  }, [store, commands, isBlocked]);
 }

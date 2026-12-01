@@ -1,28 +1,36 @@
 'use client';
 /**
  * The 1000×600 logical stage, scaled uniformly to its displayed width (overflow hidden).
- * Owns the DOM renderer; motion is applied by the renderer via transform — never via React state.
+ * Owns the Phase 2A DOM renderer and the stage-observation handle; motion is applied by the renderer
+ * via transform — never via React state. The displayed size depends only on the viewport (see
+ * game-screen.tsx), never on the game phase, so phase changes cannot trigger the resize policy.
+ * Visuals: Prototype V1.1 `.stage` (clean background, corner ticks, centre fixation mark).
  */
 import { useEffect, useRef } from 'react';
-import { STAGE_HEIGHT, STAGE_WIDTH } from '../domain/difficulty';
+import { useI18n } from '@/i18n/i18n-provider';
+import { STAGE_WIDTH } from '../domain/difficulty';
+import { createBrowserClock } from '../infrastructure/clock/browser-clock';
 import { createDomRenderer } from '../infrastructure/renderer/dom-renderer';
 import {
   documentFontLoader,
   TARGET_FALLBACK_FAMILY,
+  TARGET_FONT,
   TARGET_PRIMARY_FAMILY,
 } from '../infrastructure/renderer/target-font';
-import { createBrowserClock } from '../infrastructure/clock/browser-clock';
+import { CountdownOverlay } from './countdown-overlay';
+import { FeedbackOverlay } from './feedback-overlay';
 import { useGame, useGameSnapshot } from './game-context';
-import { StageOverlay } from './stage-overlay';
-
-export const TARGET_FONT = '700 112px "JetBrains Mono Variable"';
+import { ReadyOverlay } from './ready-overlay';
+import { StageFrame } from './stage-frame';
 
 export function GameStage() {
   const { rendererRef, commands } = useGame();
+  const { t } = useI18n();
   const frameRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const targetRef = useRef<HTMLDivElement>(null);
   const phase = useGameSnapshot((s) => s.phase);
+  const showFixation = useGameSnapshot((s) => s.phase === 'READY' && !s.modeSwitchNotice);
 
   useEffect(() => {
     const target = targetRef.current;
@@ -75,31 +83,17 @@ export function GameStage() {
   }, [commands]);
 
   return (
-    <div
-      ref={frameRef}
-      data-testid="stage"
-      data-phase={phase}
-      className="border-border bg-stage relative mx-auto aspect-[5/3] w-full max-w-[max(320px,calc((100svh-23rem)*5/3))] overflow-hidden rounded-2xl border"
+    <StageFrame
+      frameRef={frameRef}
+      layerRef={layerRef}
+      targetRef={targetRef}
+      showFixation={showFixation}
+      label={t('stage.label')}
+      phase={phase}
     >
-      <div
-        ref={layerRef}
-        className="absolute top-0 left-0 origin-top-left"
-        style={{ width: STAGE_WIDTH, height: STAGE_HEIGHT }}
-      >
-        <div
-          ref={targetRef}
-          data-testid="target"
-          aria-hidden="true"
-          className="text-text absolute top-0 left-0 font-mono leading-none font-bold whitespace-nowrap will-change-transform"
-          style={{
-            fontSize: 112,
-            padding: '6px 4px',
-            visibility: 'hidden',
-            fontVariantNumeric: 'tabular-nums',
-          }}
-        />
-      </div>
-      <StageOverlay />
-    </div>
+      <CountdownOverlay />
+      <ReadyOverlay />
+      <FeedbackOverlay />
+    </StageFrame>
   );
 }
