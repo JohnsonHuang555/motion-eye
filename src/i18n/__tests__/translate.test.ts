@@ -44,3 +44,25 @@ describe('i18n', () => {
     ).not.toContain('{');
   });
 });
+
+describe('progression copy (Phase 2B review P3-01)', () => {
+  it('home lede states the level rule without claiming every level is faster', () => {
+    expect(getTranslator('zh-TW').t('home.lede')).toBe(
+      '數字只會飛過一次。看清它、記住它，等它完全離開後再作答。每答對兩題提升一級，挑戰將逐步變得更困難。',
+    );
+    expect(getTranslator('en').t('home.lede')).toBe(
+      'Each number passes by only once. See it, remember it, and answer after it leaves the screen. Every two correct answers raise your level, with progressively harder challenges.',
+    );
+  });
+
+  it('no catalogue entry promises that each level is faster', () => {
+    for (const [locale, re] of [
+      ['zh-TW', /速度就再快|數字飛得更快|速度隨等級提升/],
+      ['en', /gets faster|speed up with level|move faster/i],
+    ] as const) {
+      const cat = getTranslator(locale);
+      for (const key of Object.keys(zhTW) as (keyof typeof zhTW)[])
+        expect(cat.t(key), `${locale} ${key}`).not.toMatch(re);
+    }
+  });
+});

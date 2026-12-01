@@ -36,7 +36,7 @@ export const zhTW = {
   'unit.secOnly': '{s} 秒',
 
   'home.lede':
-    '數字只會飛過一次。看清它、記住它，等它完全離開後再作答——每答對兩題，速度就再快一級。',
+    '數字只會飛過一次。看清它、記住它，等它完全離開後再作答。每答對兩題提升一級，挑戰將逐步變得更困難。',
   'home.cta.play': '立即挑戰',
   'home.cta.tutorial': '新手教學',
   'home.meta': '免登入即可遊玩 · 每局約 1–3 分鐘 · Desktop 與 Mobile 皆可',
@@ -72,7 +72,7 @@ export const zhTW = {
   'home.future.practice.text': '自訂速度與長度，不計入紀錄。',
 
   'content.number.sub': '數字辨識',
-  'content.number.desc': '2 到 8 位數字，速度隨等級提升。',
+  'content.number.desc': '2 到 8 位數字，難度隨等級逐步提升。',
   'content.word.sub': '單字辨識',
   'content.word.desc': '英文單字或中文詞語。',
   'content.shape.sub': '圖形辨識',
@@ -266,7 +266,7 @@ export const zhTW = {
   'tutorial.next': '下一步',
   'tutorial.lives.title': '正式挑戰有 {n} 條生命',
   'tutorial.lives.text':
-    '答錯或超時會扣一條生命，生命耗盡就結算。每累計答對兩題升一級：數字飛得更快，後面也會變長。',
+    '答錯或超時會扣一條生命，生命耗盡就結算。每累計答對兩題升一級，挑戰會逐步變得更困難。',
   'tutorial.input.title': '進階後改為輸入答案',
   'tutorial.input.text':
     '從 Lv.{level} 起不再提供選項，請輸入你看到的完整數字（例如 {n} 位數，允許前導零）。Desktop 用數字鍵與 Enter；Mobile 使用畫面上的數字鍵盤。',

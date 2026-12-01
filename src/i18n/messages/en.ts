@@ -36,7 +36,7 @@ export const en: Record<MessageKey, string> = {
   'unit.secOnly': '{s} s',
 
   'home.lede':
-    'Each number flies past once. Read it, hold it, and answer after it’s gone — every two correct answers, it gets faster.',
+    'Each number passes by only once. See it, remember it, and answer after it leaves the screen. Every two correct answers raise your level, with progressively harder challenges.',
   'home.cta.play': 'Play now',
   'home.cta.tutorial': 'Tutorial',
   'home.meta': 'No sign-in needed · 1–3 min per run · Desktop & mobile',
@@ -72,7 +72,7 @@ export const en: Record<MessageKey, string> = {
   'home.future.practice.text': 'Custom speed and length, never recorded.',
 
   'content.number.sub': 'Numbers',
-  'content.number.desc': '2–8 digit numbers that speed up with level.',
+  'content.number.desc': '2–8 digit numbers, progressively harder as you level up.',
   'content.word.sub': 'Words',
   'content.word.desc': 'English words or Chinese terms.',
   'content.shape.sub': 'Shapes',
@@ -272,7 +272,7 @@ export const en: Record<MessageKey, string> = {
   'tutorial.next': 'Next',
   'tutorial.lives.title': 'Official runs give you {n} lives',
   'tutorial.lives.text':
-    'A wrong or late answer costs a life; the run ends when none are left. Every two correct answers raise the level: numbers move faster and later get longer.',
+    'A wrong or late answer costs a life; the run ends when none are left. Every two correct answers raise your level, with progressively harder challenges.',
   'tutorial.input.title': 'Later you type the answer',
   'tutorial.input.text':
     'From Lv.{level} there are no options: type the whole number you saw (e.g. {n} digits; leading zeros allowed). Desktop: number keys and Enter. Mobile: the on-screen number pad.',
