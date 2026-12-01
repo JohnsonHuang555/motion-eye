@@ -4,7 +4,15 @@ import { fileURLToPath } from 'node:url';
 
 export default defineConfig({
   plugins: [react()],
-  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+      // Same as a production build: the dev-only debug panel resolves to its no-op stand-in.
+      '#debug-panel': fileURLToPath(
+        new URL('./src/features/game/components/debug-panel.noop.tsx', import.meta.url),
+      ),
+    },
+  },
   test: {
     globals: true,
     environment: 'jsdom',

@@ -236,7 +236,7 @@ export function TutorialScreen({
       id="main"
       data-testid="tutorial"
       data-step={step}
-      className="short:grid-rows-[auto_minmax(0,1fr)_220px] phone:h-auto phone:min-h-dvh phone:grid-rows-[auto_auto_minmax(300px,1fr)] phone:gap-2 phone:overflow-visible phone:px-3 land-short:grid-cols-[minmax(0,1fr)_min(340px,48%)] land-short:grid-rows-[auto_minmax(0,1fr)] land-short:gap-x-3.5 land-short:pt-1.5 land-short:pb-1.5 mx-auto grid h-dvh w-full max-w-[1120px] grid-rows-[auto_minmax(0,1fr)_252px] gap-4 overflow-hidden px-[calc(max(24px,2.4vw)+var(--safe-left))] pt-[calc(var(--safe-top)+14px)] pb-[calc(var(--safe-bottom)+20px)]"
+      className="short:grid-rows-[auto_minmax(0,1fr)_220px] phone:h-auto phone:min-h-dvh phone:grid-rows-[auto_auto_minmax(300px,1fr)] phone:gap-2 phone:overflow-visible phone:px-3 land-short:grid-cols-[minmax(0,1fr)_min(340px,48%)] land-short:grid-rows-[auto_minmax(0,1fr)] land-short:gap-x-3.5 land-short:pt-1.5 land-short:pb-1.5 mx-auto grid h-svh w-full max-w-[1120px] grid-rows-[auto_minmax(0,1fr)_252px] gap-4 overflow-hidden px-[calc(max(24px,2.4vw)+var(--safe-left))] pt-[calc(var(--safe-top)+14px)] pb-[calc(var(--safe-bottom)+20px)]"
     >
       <header className="land-short:col-span-2 land-short:h-11 phone:h-11 flex h-14 items-center gap-3">
         <IconButton

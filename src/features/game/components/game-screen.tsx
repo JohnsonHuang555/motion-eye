@@ -9,6 +9,11 @@
  * - portrait phones: [HUD 44 px | stage = full width × 0.6 | answer area ≥ 330 px];
  * - short landscape: [HUD] over [stage | answer panel min(340 px, 48 %)].
  * The answer area is a fixed box whose content changes; the stage never moves or resizes with it.
+ *
+ * Height uses `svh` (small viewport), not `dvh` (P2-03): on landscape phones the stage is
+ * height-bound, so a `dvh` layout would resize the stage when the browser toolbar shows/hides —
+ * enough to trip the stage-change interruption mid-run. Portrait phones are width-bound and keep
+ * `min-h-dvh` (a toolbar change never alters their stage width).
  */
 import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
@@ -118,7 +123,7 @@ export function GameLayout({
       data-testid="game"
       data-phase={phase}
       className={[
-        'mx-auto grid h-dvh w-full max-w-[1120px] gap-4 overflow-hidden',
+        'mx-auto grid h-svh w-full max-w-[1120px] gap-4 overflow-hidden',
         'px-[calc(max(24px,2.4vw)+var(--safe-left))] pt-[calc(var(--safe-top)+14px)] pb-[calc(var(--safe-bottom)+20px)]',
         'short:grid-rows-[auto_minmax(0,1fr)_220px] short:gap-3 grid-rows-[auto_minmax(0,1fr)_252px]',
         'phone:h-auto phone:min-h-dvh phone:grid-rows-[auto_auto_minmax(330px,1fr)] phone:gap-2 phone:overflow-visible',
