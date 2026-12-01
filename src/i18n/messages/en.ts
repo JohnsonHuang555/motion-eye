@@ -46,7 +46,7 @@ export const en: Record<MessageKey, string> = {
   'home.pb.last': 'Last run {score} · Lv.{level} · {date}',
   'home.pb.firstRun': 'No runs yet — your first starts at Lv.1.',
   'home.pb.readFailed': 'Local records could not be read completely.',
-  'home.pb.totalGames': '{n} official runs finished',
+  'home.pb.totalGames': 'Official runs finished: {n}',
   'home.track.caption':
     'Moving at real in-game speed: base crossing time = time to travel one stage width (Lv.1 {lv1} → Lv.15 {lv15})',
   'home.modesTitle': 'Game modes',

@@ -100,10 +100,15 @@ export function SiteHeader() {
               aria-disabled="true"
               className="text-text-3/60 flex min-h-12 flex-col items-center justify-center gap-[3px] text-[11.5px] font-semibold"
             >
-              <Icon name={item.icon} className="size-6" />
-              <span>
-                {t(item.label)} <span className="text-warning">·{t('common.soonShort')}</span>
+              <span className="relative">
+                <Icon name={item.icon} className="size-6" />
+                <span
+                  aria-hidden="true"
+                  className="bg-warning absolute -top-0.5 -right-1 size-1.5 rounded-full"
+                />
               </span>
+              <span className="whitespace-nowrap">{t(item.label)}</span>
+              <span className="sr-only">{t('common.comingSoon')}</span>
             </span>
           ),
         )}
