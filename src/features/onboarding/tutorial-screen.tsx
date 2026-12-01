@@ -28,7 +28,7 @@ import {
   generateNumberContent,
 } from '@/features/game/domain/question-generator';
 import { createRandom } from '@/features/game/domain/random';
-import type { Renderer } from '@/features/game/domain/types';
+import type { Playback, Renderer } from '@/features/game/domain/types';
 import { scaleLayerToFrame, StageFrame } from '@/features/game/components/stage-frame';
 import { mayHandleShortcut } from '@/features/game/hooks/keyboard-policy';
 import { useI18n } from '@/i18n/i18n-provider';
@@ -46,12 +46,42 @@ export const TUTORIAL_DIGITS = 2;
 export const TUTORIAL_FIXATION_MS = 1400;
 
 export type TutorialStep =
-  'intro' | 'fixation' | 'moving' | 'answer' | 'feedback' | 'lives' | 'input' | 'finish';
+  'intro' | 'fixation' | 'moving' | 'answer' | 'feedback' | 'lives' | 'input' | 'finish' | 'error';
+
+/** Builds the tutorial's renderer for the stage target. Injectable for component tests only. */
+export type TutorialRendererFactory = (target: HTMLElement) => Renderer;
+
+const createTutorialRenderer: TutorialRendererFactory = (target) => {
+  const clock = createBrowserClock();
+  return createDomRenderer({
+    target,
+    frames: clock,
+    font: {
+      loader: documentFontLoader(TARGET_FONT),
+      schedule: (ms, cb) => clock.schedule(ms, cb),
+      primaryFamily: TARGET_PRIMARY_FAMILY,
+      fallbackFamily: TARGET_FALLBACK_FAMILY,
+    },
+  });
+};
+
+/**
+ * One demo attempt (P2-01). Exactly one attempt can be live; cancelling it clears its fixation
+ * timer and cancels its playback, and every async continuation checks it is still the live attempt
+ * before touching state, so stale callbacks (double Start, skip, unmount, Strict Mode) are inert.
+ */
+interface Attempt {
+  readonly id: number;
+  timer: number | null;
+  playback: Playback | null;
+  cancelled: boolean;
+}
 
 const STEP_INDEX: Record<TutorialStep, number> = {
   intro: 1,
   fixation: 2,
   moving: 2,
+  error: 2,
   answer: 3,
   feedback: 3,
   lives: 4,
@@ -60,50 +90,72 @@ const STEP_INDEX: Record<TutorialStep, number> = {
 };
 const STEP_COUNT = 6;
 
-export function TutorialScreen() {
+export function TutorialScreen({
+  createRenderer = createTutorialRenderer,
+  fixationMs = TUTORIAL_FIXATION_MS,
+}: {
+  createRenderer?: TutorialRendererFactory;
+  fixationMs?: number;
+} = {}) {
   const { t } = useI18n();
   const router = useRouter();
   const [step, setStep] = useState<TutorialStep>('intro');
   const [round, setRound] = useState<{ answer: string; options: readonly string[] } | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-  const frameRef = useRef<HTMLDivElement>(null);
+  const frameRef = useRef<HTMLElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const targetRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<Renderer | null>(null);
-  const runRef = useRef(0); // invalidates async work of an earlier attempt / after unmount
+  const attemptRef = useRef<Attempt | null>(null);
+  const attemptSeqRef = useRef(0);
   const randomRef = useRef(createRandom(randomUint32())); // tutorial-only random source
+
+  const cancelAttempt = useCallback(() => {
+    const a = attemptRef.current;
+    if (!a) return;
+    a.cancelled = true;
+    if (a.timer !== null) window.clearTimeout(a.timer);
+    a.timer = null;
+    a.playback?.cancel();
+    attemptRef.current = null;
+    rendererRef.current?.clear();
+  }, []);
 
   useEffect(() => {
     const frame = frameRef.current;
     const layer = layerRef.current;
     const target = targetRef.current;
     if (!frame || !layer || !target) return;
-    const clock = createBrowserClock();
-    const renderer = createDomRenderer({
-      target,
-      frames: clock,
-      font: {
-        loader: documentFontLoader(TARGET_FONT),
-        schedule: (ms, cb) => clock.schedule(ms, cb),
-        primaryFamily: TARGET_PRIMARY_FAMILY,
-        fallbackFamily: TARGET_FALLBACK_FAMILY,
-      },
-    });
+    const renderer = createRenderer(target);
     renderer.beginSession();
     rendererRef.current = renderer;
     const stopScale = scaleLayerToFrame(frame, layer);
     return () => {
-      runRef.current += 1;
+      cancelAttempt();
       stopScale();
       rendererRef.current = null;
       renderer.dispose();
     };
-  }, []);
+  }, [createRenderer, cancelAttempt]);
 
   const play = useCallback(async () => {
     const renderer = rendererRef.current;
-    if (!renderer) return;
-    const my = ++runRef.current;
+    // One attempt at a time: a second Start (double click / key repeat) is ignored.
+    if (!renderer || attemptRef.current) return;
+    const attempt: Attempt = {
+      id: ++attemptSeqRef.current,
+      timer: null,
+      playback: null,
+      cancelled: false,
+    };
+    attemptRef.current = attempt;
+    const live = () => !attempt.cancelled && attemptRef.current === attempt;
+    const fail = () => {
+      if (!live()) return;
+      attemptRef.current = null;
+      renderer.clear();
+      setStep('error');
+    };
     const random = randomRef.current;
     const answer = generateNumberContent(TUTORIAL_DIGITS, random);
     const { options } = generateChoiceOptions(answer, random);
@@ -113,10 +165,16 @@ export function TutorialScreen() {
     renderer.clear();
     try {
       const size = await renderer.prepare(answer);
-      await new Promise((r) => window.setTimeout(r, TUTORIAL_FIXATION_MS));
-      if (my !== runRef.current) return;
+      if (!live()) return;
+      await new Promise<void>((resolve) => {
+        attempt.timer = window.setTimeout(() => {
+          attempt.timer = null;
+          resolve();
+        }, fixationMs);
+      });
+      if (!live()) return;
       setStep('moving');
-      const playback = renderer.play(
+      attempt.playback = renderer.play(
         planMotion(
           {
             kind: 'horizontal',
@@ -127,13 +185,15 @@ export function TutorialScreen() {
           size,
         ),
       );
-      const outcome = await playback.done;
-      if (my !== runRef.current || outcome.status !== 'completed') return;
+      const outcome = await attempt.playback.done;
+      if (!live()) return;
+      if (outcome.status !== 'completed') return fail();
+      attemptRef.current = null;
       setStep('answer');
     } catch {
-      if (my === runRef.current) setStep('intro');
+      fail();
     }
-  }, []);
+  }, [fixationMs]);
 
   const choose = (value: string) => {
     if (step !== 'answer') return;
@@ -142,11 +202,12 @@ export function TutorialScreen() {
   };
 
   const skip = () => {
-    runRef.current += 1;
+    cancelAttempt();
     writeTutorialProgress('skipped', Date.now());
     router.push('/play');
   };
   const finish = () => {
+    cancelAttempt();
     writeTutorialProgress('completed', Date.now());
     router.push('/play');
   };
@@ -178,7 +239,14 @@ export function TutorialScreen() {
       className="short:grid-rows-[auto_minmax(0,1fr)_220px] phone:h-auto phone:min-h-dvh phone:grid-rows-[auto_auto_minmax(300px,1fr)] phone:gap-2 phone:overflow-visible phone:px-3 land-short:grid-cols-[minmax(0,1fr)_min(340px,48%)] land-short:grid-rows-[auto_minmax(0,1fr)] land-short:gap-x-3.5 land-short:pt-1.5 land-short:pb-1.5 mx-auto grid h-dvh w-full max-w-[1120px] grid-rows-[auto_minmax(0,1fr)_252px] gap-4 overflow-hidden px-[calc(max(24px,2.4vw)+var(--safe-left))] pt-[calc(var(--safe-top)+14px)] pb-[calc(var(--safe-bottom)+20px)]"
     >
       <header className="land-short:col-span-2 land-short:h-11 phone:h-11 flex h-14 items-center gap-3">
-        <IconButton icon="exit" label={t('tutorial.leave')} onClick={() => router.push('/')} />
+        <IconButton
+          icon="exit"
+          label={t('tutorial.leave')}
+          onClick={() => {
+            cancelAttempt();
+            router.push('/');
+          }}
+        />
         <div className="phone:hidden flex flex-col leading-[1.2]">
           <b className="text-sm font-bold">{t('tutorial.title')}</b>
           <span className="text-text-3 text-[12.5px]">{t('tutorial.notRecorded')}</span>
@@ -245,7 +313,11 @@ export function TutorialScreen() {
               </div>
             </div>
           )}
-          {(step === 'intro' || step === 'lives' || step === 'input' || step === 'finish') && (
+          {(step === 'intro' ||
+            step === 'lives' ||
+            step === 'input' ||
+            step === 'finish' ||
+            step === 'error') && (
             <TutorialCard
               step={step}
               lv7Digits={lv7.digits}
@@ -337,7 +409,7 @@ function TutorialCard({
   onFinish,
   onAgain,
 }: {
-  step: 'intro' | 'lives' | 'input' | 'finish';
+  step: 'intro' | 'lives' | 'input' | 'finish' | 'error';
   lv7Digits: number;
   onStart: () => void;
   onSkip: () => void;
@@ -377,6 +449,33 @@ function TutorialCard({
                 autoFocus
               >
                 {t('tutorial.start')}
+              </Button>
+              <Button variant="ghost" size="lg" onClick={onSkip}>
+                {t('tutorial.skipPlay')}
+              </Button>
+            </div>
+          </>
+        )}
+        {step === 'error' && (
+          <>
+            <Badge tone="warn" icon="alert">
+              {t('tutorial.badge')}
+            </Badge>
+            <h2 id="tut-card-title" className="mt-3 text-[clamp(18px,2.6cqi,26px)] font-extrabold">
+              {t('tutorial.error.title')}
+            </h2>
+            <p role="alert" className="text-text-2 mt-2.5 text-[clamp(13px,1.7cqi,16px)]">
+              {t('tutorial.error.text')}
+            </p>
+            <div className="mt-[clamp(12px,2.2cqi,22px)] flex flex-wrap gap-2.5 [&>*]:flex-1">
+              <Button
+                size="lg"
+                icon="restart"
+                onClick={onAgain}
+                autoFocus
+                data-testid="tutorial-retry"
+              >
+                {t('tutorial.retry')}
               </Button>
               <Button variant="ghost" size="lg" onClick={onSkip}>
                 {t('tutorial.skipPlay')}

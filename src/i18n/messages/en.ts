@@ -280,5 +280,9 @@ export const en: Record<MessageKey, string> = {
   'tutorial.finish.text':
     'Start an official run when you are ready. Official runs record your score and personal best.',
   'tutorial.finish.play': 'Start the real thing',
+  'tutorial.error.title': "The demo couldn't play",
+  'tutorial.error.text':
+    "The target animation didn't finish. You can try again or skip the tutorial.",
+  'tutorial.retry': 'Try again',
   'tutorial.again': 'Try again',
 };

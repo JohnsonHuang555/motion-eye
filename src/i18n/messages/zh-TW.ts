@@ -273,6 +273,9 @@ export const zhTW = {
   'tutorial.finish.title': '你已掌握玩法',
   'tutorial.finish.text': '準備好了就開始正式挑戰。正式挑戰會記錄成績與個人最高分。',
   'tutorial.finish.play': '開始正式挑戰',
+  'tutorial.error.title': '示範無法播放',
+  'tutorial.error.text': '目標動畫沒有順利完成。你可以重試，或直接跳過教學。',
+  'tutorial.retry': '重試',
   'tutorial.again': '再試一次',
 } as const satisfies Record<string, string>;
 
