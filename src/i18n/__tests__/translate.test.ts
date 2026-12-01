@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { en } from '../messages/en';
+import { zhTW } from '../messages/zh-TW';
+import { getTranslator } from '../translate';
+
+describe('i18n', () => {
+  it('both catalogues have exactly the same keys and no empty strings', () => {
+    expect(Object.keys(en).sort()).toEqual(Object.keys(zhTW).sort());
+    for (const [k, v] of [...Object.entries(en), ...Object.entries(zhTW)])
+      expect(v.trim(), k).not.toBe('');
+  });
+
+  it('placeholders match between languages', () => {
+    const ph = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    for (const k of Object.keys(zhTW) as (keyof typeof zhTW)[])
+      expect(ph(en[k]), k).toEqual(ph(zhTW[k]));
+  });
+
+  it('interpolates parameters', () => {
+    expect(getTranslator('zh-TW').t('answer.inputQuestion', { n: 8 })).toBe(
+      '輸入剛才看到的 8 位數字',
+    );
+    expect(getTranslator('en').t('answer.inputQuestion', { n: 8 })).toBe('Type the 8-digit number');
+  });
+
+  it('formats numbers, percentages, seconds and durations per locale', () => {
+    const zh = getTranslator('zh-TW');
+    const e = getTranslator('en');
+    expect(zh.num(12450)).toBe('12,450');
+    expect(e.num(12450)).toBe('12,450');
+    expect(zh.pct(0.256)).toBe('26%');
+    expect(e.pct(Number.NaN)).toBe('0%');
+    expect(zh.sec(2400)).toBe('2.40 秒');
+    expect(e.sec(480)).toBe('0.48 s');
+    expect(zh.duration(83_000)).toBe('1 分 23 秒');
+    expect(e.duration(9_400)).toBe('9 s');
+  });
+
+  it('answers are never number-formatted (leading zeros and length stay intact)', () => {
+    const { t } = getTranslator('en');
+    expect(t('answer.optionAria', { n: 1, value: '0 0 4 2 8 1 0 0' })).toContain('0 0 4 2 8 1 0 0');
+    expect(
+      t('share.text', { score: '1,250', level: 'Lv.4', combo: '5', accuracy: '70%', url: 'x' }),
+    ).not.toContain('{');
+  });
+});
