@@ -30,6 +30,7 @@ import {
 import { createRandom } from '@/features/game/domain/random';
 import type { Renderer } from '@/features/game/domain/types';
 import { scaleLayerToFrame, StageFrame } from '@/features/game/components/stage-frame';
+import { mayHandleShortcut } from '@/features/game/hooks/keyboard-policy';
 import { useI18n } from '@/i18n/i18n-provider';
 import { randomUint32 } from '@/lib/ids';
 import { Badge } from '@/ui/badge';
@@ -156,7 +157,7 @@ export function TutorialScreen() {
     const onKey = (e: KeyboardEvent) => {
       const n = Number(e.key);
       const v = Number.isInteger(n) && n >= 1 && n <= 4 ? round.options[n - 1] : undefined;
-      if (v !== undefined) {
+      if (v !== undefined && mayHandleShortcut(e, 'shortcut')) {
         e.preventDefault();
         setPicked(v);
         setStep('feedback');

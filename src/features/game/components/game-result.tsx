@@ -14,6 +14,7 @@ import { Icon } from '@/ui/icons';
 import { StatCard } from '@/ui/stat-card';
 import { Toast } from '@/ui/toast';
 import type { SaveStatus } from '../application/game-controller';
+import { mayHandleShortcut } from '../hooks/keyboard-policy';
 import { buildResultModel } from '../presentation/result-model';
 import { useGame, useGameSnapshot, usePresentation } from './game-context';
 import { ScoreChart } from './score-chart';
@@ -37,8 +38,8 @@ export function GameResult() {
   useEffect(() => {
     retryRef.current?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
-      if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (document.querySelector('[role="dialog"]')) return;
+      if ((e.key === 'r' || e.key === 'R') && mayHandleShortcut(e, 'shortcut')) {
+        e.preventDefault();
         commands.start();
       }
     };
