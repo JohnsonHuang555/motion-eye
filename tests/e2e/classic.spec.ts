@@ -41,7 +41,7 @@ test('4–7 choice judgements, three lives, result screen, retry', async ({ page
   await expect(page.getByTestId('score')).toHaveText('100');
   expect(await playOne(page, false)).toBe('wrong');
   await expect(page.getByTestId('expected')).toBeVisible();
-  await expect(page.getByTestId('lives')).toHaveAttribute('aria-label', '生命 2');
+  await expect(page.getByTestId('lives')).toHaveAttribute('data-lives', '2');
   expect(await playOne(page, false)).toBe('wrong');
   expect(await playOne(page, false)).toBe('wrong');
   const result = page.getByTestId('result');
@@ -86,8 +86,11 @@ test('10 exit and re-enter starts a fresh run', async ({ page }) => {
   await page.goto('/play');
   await playOne(page, true);
   await page.getByTestId('exit').click();
+  // The confirmation dialog never pauses a formal run; confirming interrupts it.
+  await expect(page.getByTestId('exit-dialog')).toBeVisible();
+  await page.getByTestId('exit-confirm').click();
   await expect(page.getByTestId('interrupted')).toHaveAttribute('data-reason', 'user-exit');
-  await page.getByRole('link', { name: '返回首頁' }).click();
+  await page.getByTestId('home-link').click();
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByTestId('best-score-value')).toHaveText('尚無紀錄'); // interrupted run is not recorded
   await page.getByTestId('start').click();

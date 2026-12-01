@@ -451,3 +451,43 @@ describe('P2-03 validation and corruption protection', () => {
     expect(repo.lifetimeStats().value.totalGames).toBe(1);
   });
 });
+
+describe('Technical debt TD-02: ruleset ids that are Object.prototype member names', () => {
+  it.each(['constructor', 'tostring', 'valueof', 'hasownproperty', 'isprototypeof'])(
+    'ruleset "%s" has no best before it is saved, and is stored like any other',
+    (id) => {
+      const { repo } = setup();
+      expect(repo.personalBest(id)).toEqual({ status: 'ok', value: null });
+      expect(repo.save(record({ rulesetVersion: id, finalScore: 321 }))).toEqual({
+        status: 'saved',
+      });
+      expect(repo.personalBest(id).value).toMatchObject({
+        rulesetVersion: id,
+        bestScore: 321,
+        games: 1,
+      });
+      expect(repo.lifetimeStats().value.totalGames).toBe(1);
+    },
+  );
+
+  it('"constructor" really is a valid ruleset id for the pattern (so it can occur)', () => {
+    const { repo } = setup();
+    repo.save(record({ sessionId: 'x1', rulesetVersion: 'constructor', finalScore: 5 }));
+    repo.save(record({ sessionId: 'x2', rulesetVersion: 'constructor', finalScore: 9 }));
+    expect(repo.personalBest('constructor').value).toMatchObject({ games: 2, bestScore: 9 });
+    expect(repo.rulesetBests().value).toHaveLength(1);
+  });
+
+  it('a "__proto__" key inside stored rulesetBests is treated as corruption, never as a prototype', () => {
+    const { s, repo, payload } = setup();
+    repo.save(record());
+    const raw = JSON.stringify(payload()).replace(
+      '"rulesetBests":{',
+      '"rulesetBests":{"__proto__":{"polluted":true},',
+    );
+    s.setItem(STORAGE_KEY, raw);
+    expect(repo.lifetimeStats().status).toBe('failed');
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(repo.personalBest('polluted').value).toBeNull();
+  });
+});

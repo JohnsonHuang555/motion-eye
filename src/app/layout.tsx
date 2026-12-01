@@ -1,11 +1,18 @@
 import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
+import { htmlLang } from '@/i18n/config';
+import { I18nProvider } from '@/i18n/i18n-provider';
+import { getRequestLocale } from '@/i18n/server';
+import { getTranslator } from '@/i18n/translate';
 import '@/styles/globals.css';
 
-export const metadata: Metadata = {
-  title: 'Motion Eye 極速之眼',
-  description: 'See Fast. Think Fast. Rank Up. — 動態視覺辨識休閒競技遊戲（非醫療級視力測試）。',
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = getTranslator(await getRequestLocale());
+  return {
+    title: { default: t('meta.title'), template: `%s · ${t('meta.title')}` },
+    description: t('meta.description'),
+  };
+}
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -14,10 +21,13 @@ export const viewport: Viewport = {
   themeColor: '#0B1120',
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  const locale = await getRequestLocale();
   return (
-    <html lang="zh-Hant">
-      <body>{children}</body>
+    <html lang={htmlLang(locale)}>
+      <body>
+        <I18nProvider initialLocale={locale}>{children}</I18nProvider>
+      </body>
     </html>
   );
 }

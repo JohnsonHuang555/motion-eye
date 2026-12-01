@@ -1,13 +1,19 @@
+import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { GameScreen } from '@/features/game/components/game-screen';
+import { getRequestLocale } from '@/i18n/server';
+import { getTranslator } from '@/i18n/translate';
+import { PlayLoading } from './play-loading';
 
-export const metadata = { title: '遊戲中 · Motion Eye 極速之眼' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = getTranslator(await getRequestLocale());
+  return { title: t('meta.play') };
+}
 
+/** `/play` starts a Number Rush · Classic run directly (kept for links, tests and the harness). */
 export default function PlayPage() {
   return (
-    <Suspense
-      fallback={<main className="text-text-2 grid min-h-dvh place-items-center">載入中…</main>}
-    >
+    <Suspense fallback={<PlayLoading />}>
       <GameScreen />
     </Suspense>
   );

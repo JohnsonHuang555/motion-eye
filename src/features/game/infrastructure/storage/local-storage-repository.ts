@@ -32,7 +32,9 @@ import {
   addToLifetime,
   addToRulesetBest,
   aggregate,
+  createRulesetDictionary,
   EMPTY_LIFETIME_STATS,
+  ownEntry,
   validateLifetimeStats,
   validateRecord,
   validateRulesetBest,
@@ -204,7 +206,7 @@ export function createLocalStorageRepository(
     )
       return { kind: 'corrupted', raw, salvage: salvage() };
 
-    const rulesetBests: Record<string, RulesetBest> = {};
+    const rulesetBests = createRulesetDictionary();
     for (const [key, value] of Object.entries(bestsRaw)) {
       const b = validateRulesetBest(value);
       if (!b.ok || b.value.rulesetVersion !== key)
@@ -311,13 +313,12 @@ export function createLocalStorageRepository(
         ...data,
         records: [record, ...data.records].slice(0, MAX_RECORDS),
         lifetimeStats: addToLifetime(data.lifetimeStats, record),
-        rulesetBests: {
-          ...data.rulesetBests,
+        rulesetBests: Object.assign(createRulesetDictionary(), data.rulesetBests, {
           [record.rulesetVersion]: addToRulesetBest(
-            data.rulesetBests[record.rulesetVersion],
+            ownEntry(data.rulesetBests, record.rulesetVersion),
             record,
           ),
-        },
+        }),
         recentSessionIds: [record.sessionId, ...data.recentSessionIds].slice(0, MAX_LEDGER_IDS),
       });
     },
@@ -334,7 +335,7 @@ export function createLocalStorageRepository(
 
     personalBest(rulesetVersion: string) {
       const { data, error } = load();
-      return outcome(data.rulesetBests[rulesetVersion] ?? null, error);
+      return outcome(ownEntry(data.rulesetBests, rulesetVersion) ?? null, error);
     },
 
     rulesetBests() {

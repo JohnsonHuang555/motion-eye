@@ -1,4 +1,115 @@
-# Test Report — Phase 2A (incl. review fixes)
+# Test Report — Phase 2B (prototype UI/UX)
+
+- **Date:** 2026-12-01
+- **Branch / PR:** `feat/phase-2b-game-ui` · PR #2
+- **Environments:**
+  - Agent container: Node.js 22.23.5, pnpm 10.34.9, system Chrome. Docker is available but cannot
+    reach the registry.
+  - GitHub Actions: Node.js 24.22.3, Docker + Compose.
+- **Legend:**
+  - **PASS** = executed and passed
+  - **FAIL** = executed and failed
+  - **NOT RUN** = not executed (never reported as PASS)
+
+## Phase 2B review fixes (latest)
+
+Details per issue: `docs/PHASE_2B_REVIEW_FIXES.md`.
+
+| Check                                                                  | Where                   | Result                                                                  |
+| ---------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile` (adds `axe-core` as a dev dependency) | local + CI              | **PASS**                                                                |
+| `pnpm format:check` / `pnpm lint` / `pnpm typecheck`                   | local + CI              | **PASS**                                                                |
+| `pnpm test` — 322 tests in 29 files (257 before + 65 new)              | local + CI + Docker dev | **PASS 322 / 322**                                                      |
+| `pnpm test:quality` — 21,000 sets                                      | local                   | **PASS** — R1–R4 0, R5 99.71 %, fallbacks 0                             |
+| `pnpm build` (no harness)                                              | local + CI              | **PASS** — `/dev/layout-fixture` 404; debug panel / fixture not bundled |
+| `pnpm test:e2e` — 38 specs (22 before + 11 HUD stress + 5 review)      | local + CI + Docker E2E | **PASS 38 / 38**                                                        |
+| axe-core (jsdom component tests; Chromium on `/tutorial` and `/play`)  | local + CI              | **PASS** — 0 violations (one rule excluded on `/play`, TD-07)           |
+| HUD stress: 6 viewports × 5 values × zh-TW / en                        | local + CI              | **PASS** — no overflow, no overlap, stage box unchanged                 |
+| `pnpm screenshots` — 34 Phase 2B + 12 review captures                  | local                   | **PASS** (captures, not approved baselines)                             |
+| Docker dev / prod / E2E jobs                                           | GitHub Actions          | see PR #2 (run on the final commit)                                     |
+| Real iOS / Android toolbar (P2-03, TD-06)                              | —                       | **NOT RUN**                                                             |
+| Real screen-reader pass, WebKit, Firefox                               | —                       | **NOT RUN**                                                             |
+
+New test files: `use-game-keyboard.test.tsx` (17), `stage-a11y.test.tsx` (8),
+`tutorial-lifecycle.test.tsx` (13), `ready-notice.test.ts` (8), `hud-large-numbers.test.tsx` (14),
+`viewport-units.test.tsx` (2); `translate.test.ts` +2, `game-ui.test.tsx` +1;
+E2E `hud-stress.spec.ts` (11), `phase-2b-review.spec.ts` (5).
+
+## Phase 2B summary
+
+| Check                                                              | Where                   | Result                                                  |
+| ------------------------------------------------------------------ | ----------------------- | ------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`                                   | local + CI              | **PASS**                                                |
+| `pnpm format:check`                                                | local + CI              | **PASS**                                                |
+| `pnpm lint`                                                        | local + CI + Docker dev | **PASS**                                                |
+| `pnpm typecheck`                                                   | local + CI + Docker dev | **PASS**                                                |
+| `pnpm test` — 257 tests in 23 files (214 unit + 43 component)      | local + CI + Docker dev | **PASS 257 / 257**                                      |
+| `pnpm test:quality` — 21,000 sets                                  | local                   | **PASS** — R1–R4 violations 0, R5 99.71 %, fallbacks 0  |
+| `pnpm build` (routes `/`, `/play`, `/play/select`, `/tutorial`)    | local + CI              | **PASS**                                                |
+| Debug panel absent from the production bundle                      | local + Docker prod     | **PASS** (0 matches)                                    |
+| `pnpm test:e2e` — 22 specs (18 desktop, 4 mobile)                  | local + CI + Docker E2E | **PASS 22 / 22**                                        |
+| `pnpm screenshots` — 34 deterministic captures                     | local                   | **PASS** (capture only; no pixel baselines yet — TD-05) |
+| Docker dev / prod / E2E jobs                                       | GitHub Actions          | **PASS** (see the PR for the run on the final commit)   |
+| Docker commands on the agent machine                               | —                       | **NOT RUN** (no registry access)                        |
+| WebKit / Firefox / real iOS & Android devices / screen-reader pass | —                       | **NOT RUN**                                             |
+
+### New unit and component tests (Phase 2B)
+
+| File                                                        | Tests | Covers                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `features/game/components/__tests__/game-ui.test.tsx`       | 28    | HUD (lives / last-life label, level, combo, personal best, exit), answer area (no buttons while moving, 2×2 options, no marks before settlement, disabled after settlement, 8-digit slots, leading zeros, confirm enabled only when complete, keypad, no native input), mode-switch notice, feedback (correct + points, combo and new-best chips, wrong answer as raw digits, life lost / last life / time-out, level up), result (real statistics, "—" when there is no success, save failed without a false best claim, saved new best, gap to best, saved/duplicate/debug labels, R to retry), interrupted view for six reasons, English rendering |
+| `site/__tests__/site-ui.test.tsx`                           | 9     | Coming Soon, language switch (text, `<html lang>`, cookie), mode selection (only Classic launches; unavailable items marked and disabled; radio semantics), home best for the current ruleset (other rulesets ignored; 0 is a best), reduced motion (static hero), tutorial (intro, skip writes only tutorial progress, start without records)                                                                                                                                                                                                                                                                                                        |
+| `features/game/presentation/__tests__/milestones.test.ts`   | 5     | combo 5/10/20/30, multiplier cap and points unchanged, speed thresholds once each, new best once and only with a stored best, idempotent per question                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `features/game/presentation/__tests__/result-model.test.ts` | 6     | curve from the answer log, best states (saved / unsaved failed / debug / below / tie / 0 is a valid best), fastest null                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `i18n/__tests__/translate.test.ts`                          | 5     | same keys and placeholders in both catalogues, interpolation, Intl formats, answers not formatted                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `features/onboarding/__tests__/tutorial-progress.test.ts`   | 3     | versioned key, no downgrade, unknown version read-only, bad JSON, no storage                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `features/selection/__tests__/modes.test.ts`                | 2     | only Number Rush + Classic is launchable                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `application/__tests__/game-controller.test.ts`             | +1    | `answerLog` appears only after completion and sums to the final score                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `infrastructure/__tests__/local-storage-repository.test.ts` | +7    | TD-02: `constructor` and other Object-prototype names as ruleset ids; a `__proto__` key counts as corruption                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+### E2E (Playwright, production build)
+
+| #   | Scenario                                                        | Spec                              | Result |
+| --- | --------------------------------------------------------------- | --------------------------------- | ------ |
+| 1   | Home → start a run directly                                     | classic `1–3`                     | PASS   |
+| 2   | Mode selection → Classic                                        | phase-2b `2–3`                    | PASS   |
+| 3   | Unavailable mode / content cannot start                         | phase-2b `2–3`                    | PASS   |
+| 4   | Tutorial completed                                              | phase-2b `4 & 6`                  | PASS   |
+| 5   | Tutorial skipped (and replayable)                               | phase-2b `5`                      | PASS   |
+| 6   | Tutorial not recorded                                           | phase-2b `4 & 6`                  | PASS   |
+| 7   | Full Classic loop                                               | classic `4–7`                     | PASS   |
+| 8   | Lv.6 → Lv.7                                                     | classic `8`                       | PASS   |
+| 9   | Mobile 8-digit input                                            | mobile `9`                        | PASS   |
+| 10  | Three wrong answers end the run                                 | classic `4–7`                     | PASS   |
+| 11  | New personal best (in-game chip + result)                       | phase-2b `11 & 14`                | PASS   |
+| 12  | Save failed (result still shown)                                | review-fixes R4                   | PASS   |
+| 13  | Retry                                                           | classic `4–7`                     | PASS   |
+| 14  | Back to home                                                    | phase-2b `11 & 14`                | PASS   |
+| 15  | Run interrupted (exit dialog, tab hidden, resize, route change) | classic `10–12`, review-fixes R3  | PASS   |
+| 16  | Chinese UI                                                      | phase-2b `16–17`                  | PASS   |
+| 17  | English UI (persists across reload)                             | phase-2b `16–17`                  | PASS   |
+| 18  | Mobile portrait                                                 | phase-2b `18 @mobile`             | PASS   |
+| 19  | Mobile landscape 844×390 and 640×360                            | phase-2b `19 @mobile` ×2          | PASS   |
+| 20  | Reduced motion (hero static; target still moves)                | phase-2b `20`                     | PASS   |
+| 21  | Phase changes do not resize the stage                           | phase-2b `21–22`                  | PASS   |
+| 22  | Stage-resize interruption still works                           | phase-2b `21–22`, review-fixes R3 | PASS   |
+| +   | Exit dialog does not pause the answer deadline                  | phase-2b                          | PASS   |
+
+### Responsive measurements (stage box stable; confirm button visible)
+
+| Viewport | Stage (px)     | Confirm bottom ≤ viewport |
+| -------- | -------------- | ------------------------- |
+| 1440×900 | 877×526        | 880 ≤ 900                 |
+| 1280×720 | 577×346        | 700 ≤ 720                 |
+| 768×1024 | 720×432        | 1004 ≤ 1024               |
+| 390×844  | 366×220        | (E2E 9 / 18)              |
+| 360×640  | 336×202        | 630 ≤ 640                 |
+| 844×390  | 442×265 (left) | 384 ≤ 390                 |
+| 640×360  | 294×176 (left) | 354 ≤ 360                 |
+
+---
+
+# Phase 2A report (kept for reference)
 
 - **Date:** 2026-12-01
 - **Branch:** `feat/phase-2a-game-foundation` (PR #1). Review fixes: see `docs/PHASE_2A_REVIEW_FIXES.md`.

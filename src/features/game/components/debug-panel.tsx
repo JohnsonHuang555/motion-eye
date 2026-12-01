@@ -1,8 +1,11 @@
 'use client';
 /** Development-only Game Debug Panel. Not rendered in production builds (see game-screen.tsx). */
-import { useState } from 'react';
-import { useGame, useGameSnapshot } from './game-context';
+import { useEffect, useState } from 'react';
+import { useI18n } from '@/i18n/i18n-provider';
+import { useGame, useGameSnapshot, usePresentation, usePresentationStore } from './game-context';
 import { getDifficulty } from '../domain/difficulty';
+
+type Auto = 'off' | 'correct' | 'wrong' | 'timeout';
 
 export default function DebugPanel() {
   const { commands } = useGame();
@@ -12,12 +15,23 @@ export default function DebugPanel() {
   const [seed, setSeed] = useState('');
   const [content, setContent] = useState('');
   const [lives, setLives] = useState(3);
+  const [auto, setAuto] = useState<Auto>('off');
+  const { locale, setLocale } = useI18n();
+  const presentation = usePresentationStore();
+  const previewSaveFailed = usePresentation((p) => p.previewSaveFailed);
 
-  const start = (lv = level) =>
+  // Auto-settle (debug sessions only): builds high combos, reaches game over, shows each feedback.
+  useEffect(() => {
+    if (auto === 'off' || !s.isDebug || s.phase !== 'ANSWERING') return;
+    const id = window.setTimeout(() => commands.debugSettle(auto), 250);
+    return () => window.clearTimeout(id);
+  }, [auto, s.isDebug, s.phase, s.question?.id, commands]);
+
+  const start = (lv = level, lifeCount = lives) =>
     commands.start({
       isDebug: true,
       startLevel: lv,
-      startLives: lives,
+      startLives: lifeCount,
       ...(seed.trim() !== '' && /^\d+$/.test(seed.trim()) ? { seed: Number(seed.trim()) } : {}),
       ...(content.trim()
         ? {
@@ -34,16 +48,19 @@ export default function DebugPanel() {
 
   return (
     <aside
-      className="border-warning text-text-2 fixed right-2 bottom-2 z-50 w-[min(340px,calc(100vw-16px))] rounded-xl border border-dashed bg-[#0A0E17]/95 text-xs"
+      className={`border-warning text-text-2 fixed top-1/2 right-0 z-(--z-debug) -translate-y-1/2 rounded-l-xl border border-r-0 border-dashed bg-[#0A0E17]/95 text-xs ${open ? 'w-[min(340px,calc(100vw-16px))]' : 'w-auto'}`}
       aria-label="Game Debug Panel"
+      data-testid="debug-panel"
     >
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        className="text-warning flex h-10 w-full items-center justify-between px-3 font-bold"
+        aria-expanded={open}
+        aria-label="Game Debug Panel"
+        className="text-warning flex h-10 w-full items-center justify-between gap-2 px-3 font-bold"
       >
-        <span>Game Debug Panel · dev only</span>
-        <span>{open ? '▾' : '▸'}</span>
+        <span>{open ? 'Game Debug Panel · dev only' : 'DBG'}</span>
+        <span aria-hidden="true">{open ? '▸' : '◂'}</span>
       </button>
       {open && (
         <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto p-3 pt-0">
@@ -123,11 +140,11 @@ export default function DebugPanel() {
               />
             </label>
           </div>
-          <div className="grid grid-cols-5 gap-1">
+          <div className="grid grid-cols-6 gap-1">
             <button type="button" onClick={() => start()} className="bg-surface-2 h-8 rounded">
               開始
             </button>
-            {[6, 7, 15, 21].map((lv) => (
+            {[1, 6, 7, 15, 21].map((lv) => (
               <button
                 key={lv}
                 type="button"
@@ -154,8 +171,65 @@ export default function DebugPanel() {
               </button>
             ))}
           </div>
+          <div className="grid grid-cols-4 gap-1" role="group" aria-label="Auto settle">
+            {(['off', 'correct', 'wrong', 'timeout'] as const).map((a) => (
+              <button
+                key={a}
+                type="button"
+                aria-pressed={auto === a}
+                data-testid={`dbg-auto-${a}`}
+                onClick={() => setAuto(a)}
+                className="bg-surface-2 aria-pressed:bg-warning-soft aria-pressed:text-warning h-8 rounded"
+              >
+                {a === 'off'
+                  ? '自動:關'
+                  : a === 'correct'
+                    ? '連續答對'
+                    : a === 'wrong'
+                      ? '連續答錯'
+                      : '連續超時'}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                setLives(1);
+                start(level, 1);
+              }}
+              className="bg-surface-2 h-8 rounded"
+            >
+              剩 1 條生命
+            </button>
+            <button
+              type="button"
+              disabled={!s.isDebug}
+              onClick={() => commands.debugInterrupt('visibility-hidden')}
+              className="bg-surface-2 h-8 rounded disabled:opacity-40"
+            >
+              模擬中止
+            </button>
+            <button
+              type="button"
+              aria-pressed={previewSaveFailed}
+              onClick={() => presentation.setPreviewSaveFailed(!previewSaveFailed)}
+              className="bg-surface-2 aria-pressed:bg-danger-soft aria-pressed:text-danger h-8 rounded"
+            >
+              結算：模擬保存失敗
+            </button>
+            <button
+              type="button"
+              data-testid="dbg-locale"
+              onClick={() => setLocale(locale === 'zh-TW' ? 'en' : 'zh-TW')}
+              className="bg-surface-2 h-8 rounded"
+            >
+              語言：{locale}
+            </button>
+          </div>
           <p>
-            Debug 場次不寫入正式紀錄。Lv.{level}: {getDifficulty(level).digits} 位 ·{' '}
+            Debug 場次不寫入正式紀錄、LifetimeStats、Ruleset Best
+            與教學狀態；預覽選項只影響畫面。Lv.{level}: {getDifficulty(level).digits} 位 ·{' '}
             {getDifficulty(level).baseDurationMs}ms · {getDifficulty(level).answerMode}
           </p>
         </div>

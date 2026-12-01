@@ -251,13 +251,26 @@ export function aggregate(records: readonly GameRecord[]): {
   rulesetBests: Record<string, RulesetBest>;
 } {
   let lifetime = EMPTY_LIFETIME_STATS;
-  const rulesetBests: Record<string, RulesetBest> = {};
+  const rulesetBests = createRulesetDictionary();
   const seen = new Set<string>();
   for (const r of records) {
     if (seen.has(r.sessionId)) continue; // never count a session twice
     seen.add(r.sessionId);
     lifetime = addToLifetime(lifetime, r);
-    rulesetBests[r.rulesetVersion] = addToRulesetBest(rulesetBests[r.rulesetVersion], r);
+    rulesetBests[r.rulesetVersion] = addToRulesetBest(ownEntry(rulesetBests, r.rulesetVersion), r);
   }
   return { lifetime, rulesetBests };
+}
+
+/**
+ * Ruleset-keyed dictionaries have no prototype, so ids such as "constructor" are plain keys
+ * (technical debt TD-02). Use `ownEntry` for lookups.
+ */
+export function createRulesetDictionary<T = RulesetBest>(): Record<string, T> {
+  return Object.create(null) as Record<string, T>;
+}
+
+/** Own-property lookup that never returns inherited members. */
+export function ownEntry<T>(dict: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(dict, key) ? dict[key] : undefined;
 }

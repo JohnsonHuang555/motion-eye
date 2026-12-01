@@ -81,7 +81,14 @@ export interface GameSnapshot {
   readonly phase: GamePhaseName | 'NONE';
   readonly countdown: number | null;
   readonly question: QuestionView | null;
+  /** This READY phase begins with the input-mode notice (Lv.6 → Lv.7). */
   readonly modeSwitchNotice: boolean;
+  /**
+   * Sub-stage of READY (P2-04 / TD-04): `notice` = the fixed mode-switch notice
+   * (MODE_SWITCH_NOTICE_MS), then `fixation` = the ordinary READY_MIN..MAX fixation period.
+   * `null` outside READY.
+   */
+  readonly readyStage: 'notice' | 'fixation' | null;
   readonly answerWindow: { readonly openedAt: number; readonly deadline: number } | null;
   readonly input: string;
   readonly canSubmitInput: boolean;
@@ -91,6 +98,11 @@ export interface GameSnapshot {
   readonly save: SaveStatus;
   readonly interruption: InterruptionReason | null;
   readonly motion: MotionDiagnostics | null;
+  /**
+   * Settled answers of the finished run (COMPLETED / GAME_OVER only, else null) — for the result
+   * screen's score chart. Never contains an unsettled question, so it reveals nothing in play.
+   */
+  readonly answerLog: readonly AnswerResult[] | null;
 }
 
 export const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze<GameSnapshot>({
@@ -101,6 +113,7 @@ export const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze<GameSnapshot>({
   countdown: null,
   question: null,
   modeSwitchNotice: false,
+  readyStage: null,
   answerWindow: null,
   input: '',
   canSubmitInput: false,
@@ -110,6 +123,7 @@ export const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze<GameSnapshot>({
   save: { status: 'not-saved' },
   interruption: null,
   motion: null,
+  answerLog: null,
 });
 
 type Listener = (snapshot: GameSnapshot) => void;
@@ -128,6 +142,8 @@ export class GameController {
   private snapshot: GameSnapshot = EMPTY_SNAPSHOT;
   private readonly listeners = new Set<Listener>();
   private input = '';
+  /** READY sub-stage owned by the controller (no extra engine phase, no extra RNG draw). */
+  private noticeShowing = false;
   private save: SaveStatus = { status: 'not-saved' };
   private motion: MotionDiagnostics | null = null;
   /** Latest observation of the currently mounted stage (null when none is mounted). */
@@ -328,10 +344,10 @@ export class GameController {
     if (phase.name !== 'READY') return;
     const question = phase.question;
     this.input = '';
+    this.noticeShowing = phase.modeSwitchNotice;
     this.publish();
-    const delay =
-      (phase.modeSwitchNotice ? MODE_SWITCH_NOTICE_MS : 0) +
-      session.timingRandom.int(READY_MIN_MS, READY_MAX_MS);
+    // Exactly one timing draw per READY, as before: the fixation length. The notice is fixed.
+    const fixationMs = session.timingRandom.int(READY_MIN_MS, READY_MAX_MS);
     const renderer = this.deps.getRenderer();
     if (!renderer) {
       this.interrupt('renderer-error');
@@ -340,7 +356,22 @@ export class GameController {
     // Measure during READY (fonts + layout), so motion starts with a stable width.
     const prepared = renderer.prepare(question.content);
     prepared.catch(() => undefined); // handled below; avoids an unhandled-rejection warning while waiting
-    session.schedule(delay, () => {
+    const startFixation = (then: () => void): void => {
+      if (!phase.modeSwitchNotice) {
+        session.schedule(fixationMs, then);
+        return;
+      }
+      // Notice first (fixed), then a separate fixation period; both bound to this session/question.
+      session.schedule(MODE_SWITCH_NOTICE_MS, () => {
+        if (session.disposed || this.session !== session) return;
+        const now = session.engine.phase;
+        if (now.name !== 'READY' || now.question.id !== question.id) return;
+        this.noticeShowing = false;
+        this.publish();
+        session.schedule(fixationMs, then);
+      });
+    };
+    startFixation(() => {
       prepared
         .then((size) => {
           if (session.disposed || this.session !== session) return;
@@ -456,6 +487,12 @@ export class GameController {
       countdown: p.name === 'COUNTDOWN' ? p.remaining : null,
       question: q ? toView(q) : null,
       modeSwitchNotice: p.name === 'READY' && p.modeSwitchNotice,
+      readyStage:
+        p.name === 'READY'
+          ? p.modeSwitchNotice && this.noticeShowing
+            ? 'notice'
+            : 'fixation'
+          : null,
       answerWindow: answering
         ? { openedAt: answering.openedAt, deadline: answering.deadline }
         : null,
@@ -470,6 +507,7 @@ export class GameController {
       save: this.save,
       interruption: p.name === 'INTERRUPTED' ? p.reason : null,
       motion: this.motion,
+      answerLog: p.name === 'COMPLETED' || p.name === 'GAME_OVER' ? engine.answerLog : null,
     });
   }
 }

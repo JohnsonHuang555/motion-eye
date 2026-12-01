@@ -33,6 +33,8 @@ export interface TargetFontConfig {
 }
 
 export const FONT_TIMEOUT_MS = 2000;
+/** Font spec of the moving target (size/weight must match the target element). */
+export const TARGET_FONT = '700 112px "JetBrains Mono Variable"';
 export const TARGET_PRIMARY_FAMILY = '"JetBrains Mono Variable"';
 export const TARGET_FALLBACK_FAMILY =
   'ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';

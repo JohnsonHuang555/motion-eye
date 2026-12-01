@@ -89,6 +89,22 @@ describe('GameController — flow', () => {
     expect(rig.clock.pendingTimers).toBe(0);
   });
 
+  it('exposes the settled answer log only after completion (nothing during play)', async () => {
+    const rig = createRig();
+    rig.start({ startLives: 1 });
+    await answerCurrent(rig, true);
+    expect(rig.snap().answerLog).toBeNull();
+    rig.clock.advance(FEEDBACK_MS);
+    await answerCurrent(rig, false);
+    expect(rig.snap().phase).toBe('FEEDBACK');
+    expect(rig.snap().answerLog).toBeNull();
+    rig.clock.advance(FEEDBACK_MS);
+    const s = rig.snap();
+    expect(s.phase).toBe('GAME_OVER');
+    expect(s.answerLog?.map((a) => a.outcome)).toEqual(['correct', 'wrong']);
+    expect(s.answerLog?.reduce((n, a) => n + a.pointsAwarded, 0)).toBe(s.result?.finalScore);
+  });
+
   it('visibility change during the final feedback keeps the completed result (no loss, no interruption)', async () => {
     const rig = createRig();
     rig.start({ startLives: 1 });
