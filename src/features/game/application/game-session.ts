@@ -5,7 +5,15 @@
  */
 import { GameEngine } from '../domain/game-engine';
 import { createRandom } from '../domain/random';
-import type { Cancel, Clock, GameConfig, Playback, RandomSource, SessionId } from '../domain/types';
+import type {
+  Cancel,
+  Clock,
+  GameConfig,
+  Playback,
+  RandomSource,
+  SaveOutcome,
+  SessionId,
+} from '../domain/types';
 
 export class GameSession {
   readonly id: SessionId;
@@ -17,6 +25,11 @@ export class GameSession {
   private playback: Playback | null = null;
   private disposedFlag = false;
   committed = false;
+  /** Value of the sink's `openTicket()` taken when the run started (Phase 2D-1). */
+  saveTicket: unknown = undefined;
+  /** Settles when an asynchronous save finished (tests / diagnostics). */
+  saveDone: Promise<SaveOutcome | undefined> | null = null;
+  saveOutcome: SaveOutcome | null = null;
 
   constructor(id: SessionId, config: GameConfig, clock: Clock) {
     this.id = id;

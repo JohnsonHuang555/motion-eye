@@ -7,8 +7,8 @@
 import { useCallback, useState } from 'react';
 import { useHydrated } from '@/lib/use-hydrated';
 import {
-  buildExport,
-  clearLocalData,
+  buildExportCoordinated,
+  clearLocalDataCoordinated,
   downloadExport,
   type ClearResult,
   type DataScope,
@@ -57,8 +57,12 @@ export function SettingsPage() {
       setToast({ text: t('settings.sound.failed'), tone: 'error' });
   };
 
-  const runClear = (action: ClearAction) => {
-    const r: ClearResult = clearLocalData(SCOPES[action]);
+  const [busy, setBusy] = useState(false);
+  const runClear = async (action: ClearAction) => {
+    setBusy(true);
+    // Under the cross-tab storage lock; runs started before this clear are not written back.
+    const r: ClearResult = await clearLocalDataCoordinated(SCOPES[action]);
+    setBusy(false);
     setConfirm(null);
     setExportState(null);
     setToast(
@@ -72,7 +76,13 @@ export function SettingsPage() {
   const download = (data: LocalDataExport, empty: boolean) => {
     try {
       const name = downloadExport(data);
-      setExportState({ kind: 'done', name, empty, partial: data.completeness === 'partial' });
+      setExportState({
+        kind: 'done',
+        name,
+        empty,
+        partial: data.completeness === 'partial',
+        historyIncomplete: data.historicalDataStatus === 'possibly-incomplete',
+      });
       setToast({ text: t('settings.data.exported', { name }), tone: 'success' });
     } catch {
       setExportState({ kind: 'failed', issues: [{ block: 'storage', kind: 'unavailable' }] });
@@ -81,8 +91,8 @@ export function SettingsPage() {
   };
 
   /** Export never clears anything and never closes the clear dialog: two separate player actions. */
-  const exportData = () => {
-    const outcome = buildExport();
+  const exportData = async () => {
+    const outcome = await buildExportCoordinated(); // one consistent moment across keys
     if (outcome.status === 'failed') {
       setExportState({ kind: 'failed', issues: outcome.issues });
       setToast({ text: t('settings.data.exportFailed'), tone: 'error' });
@@ -270,7 +280,7 @@ export function SettingsPage() {
               : t('common.loading')}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button icon="download" onClick={exportData} data-testid="data-export">
+            <Button icon="download" onClick={() => void exportData()} data-testid="data-export">
               {t('settings.data.export')}
             </Button>
           </div>
@@ -333,7 +343,8 @@ export function SettingsPage() {
             </Button>
             <Button
               variant="danger"
-              onClick={() => confirm && runClear(confirm)}
+              onClick={() => confirm && void runClear(confirm)}
+              disabled={busy}
               data-testid="clear-confirm"
             >
               {confirm ? t(`settings.data.${confirm}.action` as MessageKey) : ''}
@@ -352,7 +363,7 @@ export function SettingsPage() {
             {confirm !== 'settings' && confirm !== 'tutorial' && (
               <button
                 type="button"
-                onClick={exportData}
+                onClick={() => void exportData()}
                 data-testid="clear-export"
                 className="text-secondary mt-3 inline-flex min-h-11 items-center gap-1.5 font-semibold underline"
               >
@@ -370,7 +381,7 @@ export function SettingsPage() {
 }
 
 type ExportState =
-  | { kind: 'done'; name: string; empty: boolean; partial: boolean }
+  | { kind: 'done'; name: string; empty: boolean; partial: boolean; historyIncomplete: boolean }
   | { kind: 'failed'; issues: readonly ExportIssue[] }
   | { kind: 'partial'; data: LocalDataExport; issues: readonly ExportIssue[] };
 
@@ -386,7 +397,17 @@ function ExportStatus({
 }) {
   const { t } = useI18n();
   const blocks = (issues: readonly ExportIssue[]) =>
-    [...new Set(issues.map((i) => t(`settings.data.block.${i.block}` as MessageKey)))].join('、');
+    [
+      ...new Set(
+        issues.map((i) =>
+          t(
+            (i.kind === 'busy'
+              ? 'settings.data.block.storage-busy'
+              : `settings.data.block.${i.block}`) as MessageKey,
+          ),
+        ),
+      ),
+    ].join('、');
   if (state.kind === 'done')
     return (
       <p
@@ -398,6 +419,11 @@ function ExportStatus({
         {t('settings.data.exportStarted', { name: state.name })}{' '}
         {state.empty && t('settings.data.exportEmpty')}{' '}
         {state.partial && t('settings.data.exportPartialDone')}{' '}
+        {state.historyIncomplete && (
+          <span data-testid="export-history-incomplete">
+            {t('settings.data.exportHistoryIncomplete')}{' '}
+          </span>
+        )}
         {t('settings.data.exportUnverified')}
       </p>
     );

@@ -299,7 +299,9 @@ function BestBanner({
             : t('result.aboveBest', { diff: num(score - b.previous), best: num(b.previous) })
           : b.reason === 'debug'
             ? t('result.unsavedDebug')
-            : t('result.unsavedFailed')}
+            : b.reason === 'pending'
+              ? t('result.unsavedPending')
+              : t('result.unsavedFailed')}
       </span>
     </div>
   );

@@ -7,6 +7,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { subscribeDataChanged } from '@/features/data/local-data';
+import { appStorageLock } from '@/features/game/infrastructure/storage/storage-lock';
 import {
   DEFAULT_SETTINGS,
   readSettings,
@@ -38,12 +39,30 @@ export function getSettings(): Settings {
   return current;
 }
 
-/** Updates and persists. The new value applies even if storage fails (returned flag = persisted). */
-export function updateSettings(patch: Partial<Omit<Settings, 'version'>>): boolean {
+/**
+ * Updates and persists. The new value applies at once (even if storage fails); persisting runs under the
+ * cross-tab storage lock and merges ONLY the changed fields into the latest stored settings, so a change
+ * made meanwhile in another tab (or a reset) is never overwritten with stale values (Phase 2D-1).
+ * Resolves to whether the value was persisted.
+ */
+export function updateSettings(patch: Partial<Omit<Settings, 'version'>>): Promise<boolean> {
   current = validateSettings({ ...getSettings(), ...patch });
-  lastSaveOk = writeSettings(storage(), current);
   emit();
-  return lastSaveOk;
+  return appStorageLock()
+    .run(() => {
+      const s = storage();
+      const merged = validateSettings({ ...readSettings(s), ...patch });
+      const ok = writeSettings(s, merged);
+      return { ok, merged };
+    })
+    .then((r) => {
+      lastSaveOk = r.ok && r.value.ok;
+      if (lastSaveOk && r.ok && JSON.stringify(r.value.merged) !== JSON.stringify(current)) {
+        current = r.value.merged; // picks up fields another tab changed meanwhile
+        emit();
+      }
+      return lastSaveOk;
+    });
 }
 
 /** Reloads from storage (e.g. after "Reset settings" removed the key). */

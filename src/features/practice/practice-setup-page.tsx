@@ -5,7 +5,8 @@
  * single difficulty table).
  */
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { subscribeDataChanged } from '@/features/data/local-data';
 import { useHydrated } from '@/lib/use-hydrated';
 import { STAGE_WIDTH } from '@/features/game/domain/difficulty';
 import {
@@ -55,6 +56,9 @@ function PracticeSetup() {
   const router = useRouter();
   const [repo] = useState(() => createPracticeRepository());
   const [config, setConfig] = useState<PracticeConfig>(() => repo.loadConfig());
+  // Phase 2D-1: a clear (this tab) or a change / clear in another tab (storage event) reloads the
+  // setup from storage, so a removed config never lingers on screen. Reloading never writes.
+  useEffect(() => subscribeDataChanged(() => setConfig(repo.loadConfig())), [repo]);
 
   const update = (patch: Partial<PracticeConfig>) => {
     setConfig((c) => {

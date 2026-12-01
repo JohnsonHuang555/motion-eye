@@ -33,39 +33,62 @@ export interface LocalProfile {
   readonly practiceError: StorageErrorKind | null;
 }
 
-export function readLocalProfile(): LocalProfile {
-  const repo = createLocalStorageRepository({ appVersion: APP_VERSION });
-  const list = repo.list();
-  const life = repo.lifetimeStats();
-  const bests = repo.rulesetBests();
-  const practice = createPracticeRepository().list();
+/**
+ * Builds the profile from ONE captured read of each key (Phase 2D-1 snapshot consistency): the classic
+ * payload is parsed, validated and recovery-evaluated once, and every statistic comes from that same
+ * snapshot. The captured raw strings are also the cache key, so the cached view always matches them.
+ */
+export function readLocalProfile(
+  raw: Readonly<Record<string, string | null>> | null = capture(),
+): LocalProfile {
+  const frozen = raw === null ? null : frozenStorage(raw);
+  const getStorage = () => frozen;
+  const snap = createLocalStorageRepository({ getStorage, appVersion: APP_VERSION }).snapshot();
+  const practice = createPracticeRepository({ getStorage }).list();
   return {
-    records: list.value,
-    lifetime: life.value,
-    bests: bests.value,
-    health: repo.health(),
-    classicError: list.status === 'failed' ? list.error : null,
+    records: snap.records,
+    lifetime: snap.lifetimeStats,
+    bests: snap.rulesetBests,
+    health: snap.health,
+    classicError: snap.error,
     practice: practice.value,
     practiceError: practice.status === 'failed' ? practice.error : null,
+  };
+}
+
+const KEYS = [STORAGE_KEY, PRACTICE_HISTORY_KEY] as const;
+
+/** One read of each key; `null` when storage is unavailable. */
+function capture(): Record<string, string | null> | null {
+  try {
+    const out: Record<string, string | null> = {};
+    for (const k of KEYS) out[k] = window.localStorage.getItem(k);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** Read-only view of captured values (writes are impossible by construction). */
+function frozenStorage(raw: Readonly<Record<string, string | null>>) {
+  return {
+    getItem: (k: string) =>
+      Object.prototype.hasOwnProperty.call(raw, k) ? (raw[k] ?? null) : null,
+    setItem: () => {
+      throw new Error('read-only snapshot');
+    },
   };
 }
 
 let cacheKey: string | null = null;
 let cache: LocalProfile | null = null;
 
-function rawKey(): string {
-  try {
-    return `${window.localStorage.getItem(STORAGE_KEY) ?? ''}\u0000${window.localStorage.getItem(PRACTICE_HISTORY_KEY) ?? ''}`;
-  } catch {
-    return 'unavailable';
-  }
-}
-
 function getSnapshot(): LocalProfile {
-  const key = rawKey();
+  const raw = capture();
+  const key = raw === null ? 'unavailable' : KEYS.map((k) => raw[k] ?? '').join('\u0000');
   if (cache && key === cacheKey) return cache;
   cacheKey = key;
-  cache = readLocalProfile();
+  cache = readLocalProfile(raw);
   return cache;
 }
 

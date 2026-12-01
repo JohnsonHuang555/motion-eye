@@ -208,6 +208,7 @@ export const en: Record<MessageKey, string> = {
   'result.firstRecord': 'Your first record.',
   'result.aboveBest': '{diff} above your previous {best}.',
   'result.unsavedFailed': 'but the result could not be saved, so your best was not updated.',
+  'result.unsavedPending': 'Saving — your personal best updates once the save is confirmed.',
   'result.unsavedDebug': '(debug runs are not saved, so your best was not updated.)',
   'result.gapToBest': 'Your best {best} · {gap} more to beat it',
   'result.tieBest': 'You tied your best of {best}!',
@@ -245,6 +246,11 @@ export const en: Record<MessageKey, string> = {
     'existing records are damaged and could not be backed up, so nothing was written',
   'save.error.unknown-version': 'records were written by a newer version and were left untouched',
   'save.error.invalid-record': 'the result data is invalid',
+  'save.error.lock-timeout':
+    'another tab was writing local data and the wait timed out; this run was not written',
+  'save.error.lock-failed': 'local data coordination failed; this run was not written',
+  'save.error.cleared':
+    'local data was cleared while this run was in progress; it is not written back',
   'save.error.unknown': 'unknown error',
 
   'share.text':
@@ -584,6 +590,9 @@ export const en: Record<MessageKey, string> = {
   'settings.data.block.classic': 'Classic records',
   'settings.data.block.practice': 'practice history',
   'settings.data.block.settings': 'settings',
+  'settings.data.exportHistoryIncomplete':
+    'Note: your local records were recovered automatically in the past, so some career stats may be incomplete. This export contains everything currently stored but cannot restore lost history.',
+  'settings.data.block.storage-busy': 'another tab is writing',
   'settings.data.cancel': 'Cancel',
   'settings.data.irreversible': 'This cannot be undone.',
   'settings.data.failed': 'Some data could not be deleted. Please try again.',

@@ -13,6 +13,10 @@ import type { InterruptionReason, Renderer } from '../domain/types';
 import { createBrowserClock } from '../infrastructure/clock/browser-clock';
 import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
 import { createPracticeRepository } from '../infrastructure/storage/practice-repository';
+import {
+  coordinatedClassicSink,
+  coordinatedPracticeSink,
+} from '../infrastructure/storage/coordinated-sinks';
 import { APP_VERSION } from '@/config/app';
 import { createGameStore } from '../stores/game-store';
 import type { GameStore } from '../stores/game-store';
@@ -67,8 +71,9 @@ export function useGameSession(initialOptions: StartOptions): GameSessionHandle 
     const clock = createBrowserClock();
     const controller = new GameController({
       clock,
-      repository: createLocalStorageRepository({ appVersion: APP_VERSION }),
-      practiceRepository: createPracticeRepository(),
+      // Phase 2D-1: saves run under the cross-tab storage lock and respect data epochs.
+      repository: coordinatedClassicSink(createLocalStorageRepository({ appVersion: APP_VERSION })),
+      practiceRepository: coordinatedPracticeSink(createPracticeRepository()),
       getRenderer: () => rendererRef.current,
       createSessionId,
       createSeed: randomUint32,

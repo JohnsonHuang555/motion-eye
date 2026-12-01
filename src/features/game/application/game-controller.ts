@@ -40,7 +40,6 @@ import type {
   PauseReason,
   PlaybackDiagnostics,
   Question,
-  RecordRepository,
   Renderer,
   SaveOutcome,
   SessionId,
@@ -60,14 +59,25 @@ export interface StartOptions {
   readonly practice?: PracticeConfig;
 }
 
+/**
+ * Where results go. `save` may be synchronous (tests, simple repositories) or asynchronous (the
+ * cross-tab coordinated sinks, Phase 2D-1). `openTicket` is called when a run starts; its value is
+ * handed back to `save` (e.g. the data epoch, so a run started before a clear is not written back).
+ */
+export interface RecordSink {
+  save(record: GameResult, ticket?: unknown): SaveOutcome | PromiseLike<SaveOutcome>;
+  openTicket?(): unknown;
+}
+
 /** Where practice summaries go (separate storage; Classic records are never touched). */
 export interface PracticeSink {
-  save(summary: PracticeSummary): SaveOutcome;
+  save(summary: PracticeSummary, ticket?: unknown): SaveOutcome | PromiseLike<SaveOutcome>;
+  openTicket?(): unknown;
 }
 
 export interface ControllerDeps {
   readonly clock: Clock;
-  readonly repository: RecordRepository;
+  readonly repository: RecordSink;
   /** Looked up lazily when a target must be drawn (the stage may mount after the controller). */
   readonly getRenderer: () => Renderer | null;
   readonly createSessionId: () => SessionId;
@@ -227,6 +237,11 @@ export class GameController {
     return this.sessionsStarted;
   }
 
+  /** The current session's asynchronous save, if one is in flight or done (tests / diagnostics). */
+  get saveSettled(): Promise<SaveOutcome | undefined> | null {
+    return this.session?.saveDone ?? null;
+  }
+
   get hasActiveSession(): boolean {
     const name = this.session?.engine.phase.name;
     return name !== undefined && ACTIVE_PHASES.has(name);
@@ -259,6 +274,16 @@ export class GameController {
     const session = new GameSession(this.deps.createSessionId(), config, this.deps.clock);
     this.session = session;
     this.invalidateAttempts();
+    // The save ticket is taken when the run STARTS (data epoch: a later clear wins over this run).
+    if (!config.isDebug) {
+      try {
+        session.saveTicket = config.practice
+          ? this.deps.practiceRepository?.openTicket?.()
+          : this.deps.repository.openTicket?.();
+      } catch {
+        session.saveTicket = undefined;
+      }
+    }
     this.sessionsStarted += 1;
     this.input = '';
     this.save = { status: 'not-saved' };
@@ -603,12 +628,20 @@ export class GameController {
     });
   }
 
-  /** Game completed: persist exactly once (idempotent; debug sessions are never stored). */
+  /**
+   * Game completed: persist exactly once (idempotent; debug sessions are never stored).
+   *
+   * The result is immutable once locked by the engine. A synchronous sink sets the outcome at once; an
+   * asynchronous one shows `pending` and publishes the outcome when it arrives — but only while this
+   * session is still the current one (a restart never shows an old session's outcome, and never
+   * cancels its save). The result screen is shown immediately either way.
+   */
   private commit(session: GameSession): void {
     if (session.committed) return;
     const result = session.engine.result;
     if (!result) return;
     session.committed = true;
+    let pending: SaveOutcome | PromiseLike<SaveOutcome>;
     if (result.mode === 'practice') {
       // Practice never reaches the Classic repository.
       const config = session.engine.config.practice;
@@ -620,13 +653,35 @@ export class GameController {
         pausedMs: session.engine.pausedMs,
         endedBy: session.engine.completedBy ?? 'player',
       });
-      this.save =
-        this.practiceSummary.rounds === 0 || !this.deps.practiceRepository
-          ? { status: 'not-saved' }
-          : this.deps.practiceRepository.save(this.practiceSummary);
+      if (this.practiceSummary.rounds === 0 || !this.deps.practiceRepository) {
+        this.save = { status: 'not-saved' };
+        return;
+      }
+      pending = safeSave(() =>
+        this.deps.practiceRepository!.save(this.practiceSummary!, session.saveTicket),
+      );
+    } else if (result.isDebug) {
+      this.save = { status: 'skipped-debug' };
+      return;
+    } else pending = safeSave(() => this.deps.repository.save(result, session.saveTicket));
+
+    if (!isThenable(pending)) {
+      this.save = pending;
       return;
     }
-    this.save = result.isDebug ? { status: 'skipped-debug' } : this.deps.repository.save(result);
+    this.save = { status: 'pending' };
+    session.saveDone = Promise.resolve(pending)
+      .then(
+        (o) => o,
+        (): SaveOutcome => ({ status: 'failed', error: 'unknown' }),
+      )
+      .then((outcome) => {
+        session.saveOutcome = outcome;
+        if (this.session !== session) return; // an old session never updates a newer screen
+        this.save = outcome;
+        this.publish();
+        return outcome;
+      });
   }
 
   /** Result presentation: FEEDBACK(final) / COMPLETED → GAME_OVER. */
@@ -708,6 +763,21 @@ export class GameController {
             }
           : null,
     });
+  }
+}
+
+function isThenable<T>(v: T | PromiseLike<T>): v is PromiseLike<T> {
+  return typeof (v as PromiseLike<T> | null)?.then === 'function';
+}
+
+/** A sink that throws synchronously is a failed save, never an exception in the game loop. */
+function safeSave(
+  save: () => SaveOutcome | PromiseLike<SaveOutcome>,
+): SaveOutcome | PromiseLike<SaveOutcome> {
+  try {
+    return save();
+  } catch {
+    return { status: 'failed', error: 'unknown' };
   }
 }
 

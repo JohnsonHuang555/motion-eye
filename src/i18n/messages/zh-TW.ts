@@ -205,6 +205,7 @@ export const zhTW = {
   'result.firstRecord': '這是你的第一筆紀錄。',
   'result.aboveBest': '比前紀錄 {best} 高出 {diff} 分。',
   'result.unsavedFailed': '但成績未能保存，個人紀錄沒有更新。',
+  'result.unsavedPending': '正在保存，確認保存後才會更新個人紀錄。',
   'result.unsavedDebug': '（Debug 場次不會保存，個人紀錄沒有更新。）',
   'result.gapToBest': '個人最高 {best} · 還差 {gap} 分就能突破',
   'result.tieBest': '追平個人最高 {best}！',
@@ -240,6 +241,9 @@ export const zhTW = {
   'save.error.backup-failed': '既有紀錄損毀且無法備份，為保護原始資料未寫入',
   'save.error.unknown-version': '偵測到較新版本的紀錄格式，為避免覆蓋未保存',
   'save.error.invalid-record': '成績資料不合法',
+  'save.error.lock-timeout': '其他分頁正在寫入本機資料，等待逾時，此場未寫入',
+  'save.error.lock-failed': '本機資料協調失敗，此場未寫入',
+  'save.error.cleared': '本機資料在此場進行中被清除，此場不會寫回已清除的紀錄',
   'save.error.unknown': '未知錯誤',
 
   'share.text':
@@ -553,6 +557,9 @@ export const zhTW = {
   'settings.data.block.classic': '經典紀錄',
   'settings.data.block.practice': '練習紀錄',
   'settings.data.block.settings': '偏好設定',
+  'settings.data.exportHistoryIncomplete':
+    '注意：本機紀錄曾經自動復原，部分生涯統計可能不完整；這次匯出包含目前保存的全部資料，但無法補回已遺失的歷史。',
+  'settings.data.block.storage-busy': '其他分頁正在寫入',
   'settings.data.cancel': '取消',
   'settings.data.irreversible': '刪除後無法復原。',
   'settings.data.failed': '部分資料無法刪除，請稍後再試。',

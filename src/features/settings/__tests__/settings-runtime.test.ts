@@ -62,11 +62,11 @@ describe('settings store', () => {
     expect(prefersReducedMotion()).toBe(true);
   });
 
-  it('keeps working (in memory) when storage writes fail', () => {
+  it('keeps working (in memory) when storage writes fail', async () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
-    expect(updateSettings({ soundEnabled: true })).toBe(false);
+    await expect(updateSettings({ soundEnabled: true })).resolves.toBe(false);
     expect(getSettings().soundEnabled).toBe(true);
     spy.mockRestore();
   });

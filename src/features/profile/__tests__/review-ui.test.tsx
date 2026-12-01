@@ -7,7 +7,7 @@
  *   P2-02  Settings: failed export → error, no download; partial → explicit confirmation; success /
  *          empty → "download started" wording (never "backup complete"); the clear dialog stays open.
  */
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RULESET_VERSION, type GameRecord } from '@/features/game/domain/types';
 import {
@@ -190,29 +190,29 @@ describe('P2-02 — settings export outcome', () => {
     return { created, click };
   }
 
-  it('success → download started, wording never claims a verified / complete backup', () => {
+  it('success → download started, wording never claims a verified / complete backup', async () => {
     repo().save(rec(1));
     const { click } = stubDownload();
     renderWithI18n(<SettingsPage />);
     fireEvent.click(screen.getByTestId('data-export'));
+    const status = await screen.findByTestId('export-status');
     expect(click).toHaveBeenCalledTimes(1);
-    const status = screen.getByTestId('export-status');
     expect(status.getAttribute('data-state')).toBe('success');
     expect(status.textContent).toMatch(/motion-eye-export-\d{4}-\d{2}-\d{2}\.json/);
     expect(status.textContent).toContain('未驗證');
     expect(status.textContent).not.toContain('備份完成');
   });
 
-  it('no records → empty export with an explicit "no game records" message', () => {
+  it('no records → empty export with an explicit "no game records" message', async () => {
     stubDownload();
     renderWithI18n(<SettingsPage />, 'en');
     fireEvent.click(screen.getByTestId('data-export'));
-    const status = screen.getByTestId('export-status');
+    const status = await screen.findByTestId('export-status');
     expect(status.getAttribute('data-state')).toBe('empty');
     expect(status.textContent).toContain('There are no game records yet');
   });
 
-  it('storage unreadable → failed: no download, error shown, data untouched', () => {
+  it('storage unreadable → failed: no download, error shown, data untouched', async () => {
     const { click } = stubDownload();
     renderWithI18n(<SettingsPage />);
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
@@ -220,7 +220,7 @@ describe('P2-02 — settings export outcome', () => {
     });
     fireEvent.click(screen.getByTestId('data-export'));
     expect(click).not.toHaveBeenCalled();
-    const status = screen.getByTestId('export-status');
+    const status = await screen.findByTestId('export-status');
     expect(status.getAttribute('data-state')).toBe('failed');
     expect(status.textContent).toContain('匯出失敗');
     expect(status.textContent).toContain('請勿把這次操作當成已備份');
@@ -232,24 +232,26 @@ describe('P2-02 — settings export outcome', () => {
     const { click, created } = stubDownload();
     renderWithI18n(<SettingsPage />);
     fireEvent.click(screen.getByTestId('data-export'));
-    expect(screen.getByTestId('export-partial').textContent).toContain('偏好設定');
+    expect((await screen.findByTestId('export-partial')).textContent).toContain('偏好設定');
     expect(click).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('export-partial-cancel'));
     expect(screen.queryByTestId('export-partial')).toBeNull();
     expect(click).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('data-export'));
-    fireEvent.click(screen.getByTestId('export-partial-continue'));
-    expect(click).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByTestId('export-partial-continue'));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     const json = JSON.parse(await created[0]!.text());
     expect(json).toMatchObject({
       completeness: 'partial',
       issues: [{ block: 'settings', kind: 'parse-error' }],
       verification: 'local-unverified',
     });
-    expect(screen.getByTestId('export-status').getAttribute('data-state')).toBe('partial-done');
+    expect((await screen.findByTestId('export-status')).getAttribute('data-state')).toBe(
+      'partial-done',
+    );
   });
 
-  it('download initiation error → failed, not success', () => {
+  it('download initiation error → failed, not success', async () => {
     repo().save(rec(1));
     Object.assign(URL, {
       createObjectURL: vi.fn(() => {
@@ -259,25 +261,27 @@ describe('P2-02 — settings export outcome', () => {
     });
     renderWithI18n(<SettingsPage />);
     fireEvent.click(screen.getByTestId('data-export'));
-    expect(screen.getByTestId('export-status').getAttribute('data-state')).toBe('failed');
+    expect((await screen.findByTestId('export-status')).getAttribute('data-state')).toBe('failed');
   });
 
-  it('export from the clear dialog never clears and never closes the dialog', () => {
+  it('export from the clear dialog never clears and never closes the dialog', async () => {
     repo().save(rec(1));
     const { click } = stubDownload();
     renderWithI18n(<SettingsPage />);
     fireEvent.click(screen.getByTestId('data-clear-classic'));
     const dialog = screen.getByTestId('clear-dialog');
     fireEvent.click(within(dialog).getByTestId('clear-export'));
-    expect(click).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId('clear-dialog')).toBeTruthy();
-    expect(within(dialog).getByTestId('export-status').getAttribute('data-state')).toBe('success');
+    expect((await within(dialog).findByTestId('export-status')).getAttribute('data-state')).toBe(
+      'success',
+    );
     expect(window.localStorage.getItem(STORAGE_KEY)).not.toBeNull();
-    act(() => fireEvent.click(within(dialog).getByTestId('clear-confirm')));
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    await act(async () => fireEvent.click(within(dialog).getByTestId('clear-confirm')));
+    await waitFor(() => expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull());
   });
 
-  it('export failure inside the clear dialog → error shown, data kept, dialog open', () => {
+  it('export failure inside the clear dialog → error shown, data kept, dialog open', async () => {
     repo().save(rec(1));
     stubDownload();
     renderWithI18n(<SettingsPage />);
@@ -287,9 +291,9 @@ describe('P2-02 — settings export outcome', () => {
     });
     fireEvent.click(within(screen.getByTestId('clear-dialog')).getByTestId('clear-export'));
     expect(
-      within(screen.getByTestId('clear-dialog'))
-        .getByTestId('export-status')
-        .getAttribute('data-state'),
+      (await within(screen.getByTestId('clear-dialog')).findByTestId('export-status')).getAttribute(
+        'data-state',
+      ),
     ).toBe('failed');
     getItem.mockRestore();
     expect(window.localStorage.getItem(STORAGE_KEY)).not.toBeNull();

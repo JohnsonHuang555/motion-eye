@@ -25,18 +25,17 @@ export interface RecordsSummary {
 }
 
 export function readRecordsSummary(): RecordsSummary {
-  const repo = createLocalStorageRepository({ appVersion: APP_VERSION });
-  const best = repo.personalBest(RULESET_VERSION);
-  const list = repo.list();
-  const life = repo.lifetimeStats();
-  const last = list.value.find((r) => r.rulesetVersion === RULESET_VERSION) ?? null;
+  // One snapshot: best, last run and career games always come from the same payload (Phase 2D-1).
+  const snap = createLocalStorageRepository({ appVersion: APP_VERSION }).snapshot();
+  const best = snap.rulesetBests.find((b) => b.rulesetVersion === RULESET_VERSION) ?? null;
+  const last = snap.records.find((r) => r.rulesetVersion === RULESET_VERSION) ?? null;
   return {
-    best: best.value?.bestScore ?? null,
+    best: best?.bestScore ?? null,
     last: last
       ? { score: last.finalScore, reachedLevel: last.reachedLevel, completedAt: last.completedAt }
       : null,
-    totalGames: life.value.totalGames,
-    readFailed: best.status === 'failed',
+    totalGames: snap.lifetimeStats.totalGames,
+    readFailed: snap.error !== null,
   };
 }
 

@@ -31,6 +31,16 @@ import {
 } from '@/features/game/infrastructure/storage/practice-repository';
 import type { GameRecord, LifetimeStats, RulesetBest } from '@/features/game/domain/types';
 import type { PracticeSummary } from '@/features/game/domain/practice-summary';
+import {
+  bumpEpochs,
+  DATA_EPOCH_KEY,
+  type EpochScope,
+} from '@/features/game/infrastructure/storage/data-epoch';
+import {
+  appStorageLock,
+  type StorageLock,
+} from '@/features/game/infrastructure/storage/storage-lock';
+import { WRITE_SEQ_KEY } from '@/features/game/infrastructure/storage/write-sequence';
 import { TUTORIAL_KEY } from '@/features/onboarding/tutorial-progress';
 import {
   DEFAULT_SETTINGS,
@@ -61,6 +71,12 @@ export const OWNED_KEYS: Readonly<
   tutorial: [{ key: TUTORIAL_KEY }],
   settings: [{ key: SETTINGS_KEY }],
 };
+
+/**
+ * Coordination markers Motion Eye writes but that are not player data (never exported; "clear all"
+ * keeps them because they only record THAT a clear happened — see `data-epoch.ts`).
+ */
+export const COORDINATION_KEYS: readonly string[] = [DATA_EPOCH_KEY, WRITE_SEQ_KEY];
 
 export type DataStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 
@@ -108,6 +124,9 @@ export function clearLocalData(
     if (scopes.includes('practice')) resetPracticeConfigMemory();
     return { ok: false, removed: [], failed: ['storage-unavailable'] };
   }
+  // Bump the data epochs FIRST: a run that started before this clear can no longer write back.
+  const epochScopes = scopes.filter((x): x is EpochScope => x === 'classic' || x === 'practice');
+  const epochOk = bumpEpochs(storage, epochScopes);
   let keys: string[];
   try {
     keys = ownedKeysPresent(storage, scopes);
@@ -115,7 +134,7 @@ export function clearLocalData(
     return { ok: false, removed: [], failed: ['storage-unavailable'] };
   }
   const removed: string[] = [];
-  const failed: string[] = [];
+  const failed: string[] = epochOk ? [] : [DATA_EPOCH_KEY];
   for (const k of keys) {
     try {
       storage.removeItem(k);
@@ -140,7 +159,9 @@ export type ExportIssueKind =
   | 'parse-error'
   | 'invalid'
   | 'unsupported-schema'
-  | 'partial-recovery';
+  | 'partial-recovery'
+  /** The storage lock was not granted (another tab kept writing). */
+  | 'busy';
 export interface ExportIssue {
   readonly block: ExportBlock;
   readonly kind: ExportIssueKind;
@@ -156,6 +177,18 @@ export interface LocalDataExport {
   /** `partial` = some blocks could not be exported (see `issues`); chosen explicitly by the player. */
   readonly completeness: 'complete' | 'partial';
   readonly issues: readonly ExportIssue[];
+  /**
+   * Historical data completeness (Phase 2D-1) — independent of `completeness`: whether the career
+   * statistics were EVER damaged and only partly recovered (a past recovery note that is still kept,
+   * or a recovery happening now). A complete export of possibly-incomplete history is possible.
+   */
+  readonly historicalDataStatus: 'complete' | 'possibly-incomplete' | 'unknown';
+  /** Summary of the kept recovery note (no backup contents, no raw data). */
+  readonly recovery: {
+    readonly at: number;
+    readonly state: 'partial' | 'unrecoverable';
+    readonly issues: readonly string[];
+  } | null;
   readonly notice: string;
   readonly exportedAt: string;
   readonly appVersion: string;
@@ -207,16 +240,20 @@ export function buildExport(
     lifetimeStats: null,
     rulesetBests: null,
   };
-  const repo = createLocalStorageRepository({ getStorage: () => storage, appVersion: APP_VERSION });
-  const health = repo.health();
+  // ONE snapshot (one read / parse / validation / recovery evaluation) — Phase 2D-1.
+  const snap = createLocalStorageRepository({
+    getStorage: () => storage,
+    appVersion: APP_VERSION,
+  }).snapshot();
+  const health = snap.health;
   if (health.state === 'ok' || health.state === 'partial') {
     if (health.state === 'partial') issues.push({ block: 'classic', kind: 'partial-recovery' });
     const bests: Record<string, RulesetBest> = Object.create(null) as Record<string, RulesetBest>;
-    for (const b of repo.rulesetBests().value) bests[b.rulesetVersion] = b;
+    for (const b of snap.rulesetBests) bests[b.rulesetVersion] = b;
     classic = {
       schemaVersion: SCHEMA_VERSION,
-      records: repo.list().value,
-      lifetimeStats: repo.lifetimeStats().value,
+      records: snap.records,
+      lifetimeStats: snap.lifetimeStats,
       rulesetBests: bests,
     };
   } else if (health.state === 'unrecoverable')
@@ -264,6 +301,24 @@ export function buildExport(
     issues.push({ block: 'settings', kind: 'read-error' });
   }
 
+  const note =
+    health.state === 'ok'
+      ? health.lastRecovery
+      : health.state === 'partial'
+        ? (snap.recoveryNote ?? null)
+        : null;
+  const historicalDataStatus: LocalDataExport['historicalDataStatus'] =
+    health.state === 'ok'
+      ? health.incomplete
+        ? 'possibly-incomplete'
+        : 'complete'
+      : health.state === 'partial'
+        ? health.incomplete
+          ? 'possibly-incomplete'
+          : 'complete'
+        : 'unknown';
+  const recovery = note ? { at: note.at, state: note.state, issues: [...note.issues] } : null;
+
   const nothing = classic.records === null && history === null && settings === null;
   if (nothing) return { status: 'failed', issues };
   const data: LocalDataExport = {
@@ -273,6 +328,8 @@ export function buildExport(
     scope: 'game-data-export',
     completeness: issues.length ? 'partial' : 'complete',
     issues,
+    historicalDataStatus,
+    recovery,
     notice: NOTICE,
     exportedAt: now().toISOString(),
     appVersion: APP_VERSION,
@@ -313,6 +370,34 @@ export function downloadExport(data: LocalDataExport): string {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
   return name;
+}
+
+/**
+ * Clears under the cross-tab storage lock (Phase 2D-1): the clear is ordered strictly before or after
+ * every save of every tab, and saves of runs that started earlier are refused afterwards (epochs).
+ */
+export async function clearLocalDataCoordinated(
+  scopes: readonly DataScope[],
+  options: { lock?: StorageLock; getStorage?: () => DataStorage | null } = {},
+): Promise<ClearResult> {
+  const lock = options.lock ?? appStorageLock();
+  const r = await lock.run(() => clearLocalData(scopes, options.getStorage ?? defaultStorage));
+  if (r.ok) return r.value;
+  return { ok: false, removed: [], failed: [r.error] };
+}
+
+/** Export from one consistent moment: the reads run under the storage lock (Phase 2D-1). */
+export async function buildExportCoordinated(
+  options: {
+    lock?: StorageLock;
+    getStorage?: () => DataStorage | null;
+    now?: () => Date;
+  } = {},
+): Promise<ExportOutcome> {
+  const lock = options.lock ?? appStorageLock();
+  const r = await lock.run(() => buildExport(options.getStorage ?? defaultStorage, options.now));
+  if (r.ok) return r.value;
+  return { status: 'failed', issues: [{ block: 'storage', kind: 'busy' }] };
 }
 
 /** Same-tab change notification (the `storage` event only reaches other tabs). */
