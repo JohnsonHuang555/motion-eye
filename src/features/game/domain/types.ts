@@ -338,9 +338,22 @@ export interface PlaybackDiagnostics {
   readonly frames: number;
   readonly maxFrameGapMs: number;
   readonly meanFrameGapMs: number;
+  /**
+   * Phase 2D-1 frame-quality observables (diagnostics only — never a rule, never a penalty):
+   * frame-gap counts per bucket (ms upper bounds {@link FRAME_GAP_BUCKETS_MS}, last = above), the
+   * number of gaps over {@link LONG_FRAME_MS}, and actual − planned travel time.
+   */
+  readonly gapHistogram?: readonly number[];
+  readonly longFrames?: number;
+  readonly durationErrorMs?: number;
   /** Which target font the pass used (`unmanaged` when no font policy is configured). */
   readonly font: 'primary' | 'fallback' | 'unmanaged';
 }
+
+/** Upper bounds (ms) of the frame-gap histogram buckets: ≈240/144/120/90/60/30 Hz, slower, above. */
+export const FRAME_GAP_BUCKETS_MS = [5, 8, 9.5, 12, 18, 35, 50] as const;
+/** A gap longer than this is a "long frame" (≥ 3 refreshes missed at 60 Hz). */
+export const LONG_FRAME_MS = 50;
 
 export type PlaybackOutcome =
   | {

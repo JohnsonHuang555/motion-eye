@@ -5,6 +5,7 @@
  * The target font is fixed per session by the Target Font Policy (see target-font.ts) before measuring.
  */
 import { sampleMotion } from '../../domain/motion';
+import { FRAME_GAP_BUCKETS_MS, LONG_FRAME_MS } from '../../domain/types';
 import type {
   Cancel,
   FrameScheduler,
@@ -133,6 +134,9 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
       let last = 0;
       let frameCount = 0;
       let maxGap = 0;
+      // Bounded diagnostics: a fixed-size histogram, never a per-frame log.
+      const histogram = new Array<number>(FRAME_GAP_BUCKETS_MS.length + 1).fill(0);
+      let longFrames = 0;
       const y = plan.y.toFixed(2);
       const step = (frameTime: number) => {
         try {
@@ -147,6 +151,11 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
           const now = Math.max(last, frameTime);
           const gap = now - last;
           if (gap > maxGap) maxGap = gap;
+          if (frameCount > 0) {
+            const b = FRAME_GAP_BUCKETS_MS.findIndex((ub) => gap <= ub);
+            histogram[b === -1 ? FRAME_GAP_BUCKETS_MS.length : b]! += 1;
+            if (gap > LONG_FRAME_MS) longFrames += 1;
+          }
           last = now;
           frameCount += 1;
           const elapsed = now - t0;
@@ -161,6 +170,9 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
                 maxFrameGapMs: maxGap,
                 meanFrameGapMs: frameCount > 1 ? elapsed / (frameCount - 1) : 0,
                 font,
+                gapHistogram: histogram,
+                longFrames,
+                durationErrorMs: elapsed - plan.travelDurationMs,
               },
             });
           } else {
