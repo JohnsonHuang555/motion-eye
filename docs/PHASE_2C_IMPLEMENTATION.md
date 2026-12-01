@@ -80,10 +80,19 @@ pages (practice, profile, history, settings, how-to) → navigation → tests / 
 
 ## 4. Storage keys (all `localStorage`, owned prefix `motion-eye:`)
 
-`motion-eye:records` (V2, unchanged schema; optional `meta.recovery`) · `…:corrupted:<ts>` ·
-`…:quarantine:<ts>` · `motion-eye:practice:config` (v1) · `motion-eye:practice:history` (v1) ·
-`…:history:corrupted:<ts>` · `motion-eye:tutorial` (v1) · `motion-eye:settings` (v1). Locale stays in
+`motion-eye:records` (V2, unchanged schema; optional `meta.recovery`) · `…:corrupted:<ts>:<id>` ·
+`…:quarantine:<ts>:<id>` · `motion-eye:practice:config` (v1) · `motion-eye:practice:history` (v1) ·
+`…:history:corrupted:<ts>:<id>` (legacy `…:<ts>` backups still recognised — Review P2-03) · `motion-eye:tutorial` (v1) · `motion-eye:settings` (v1). Locale stays in
 the `motion-eye-locale` cookie.
+
+## 4a. Review fixes
+
+The PR #3 review (P1-01 … P3-01) is recorded in `docs/PHASE_2C_REVIEW_FIXES.md`: runtime validation of
+recovery metadata, cross-block statistic consistency with persistent recovery notes (TD-03 closed),
+round attempts for the practice async lifecycle and playback ownership, practice config reset on clear,
+an explicit export outcome, collision-resistant backup keys, the cross-ruleset notice, and the
+anti-cheat policy labels. Local data export is a _game data export_, not a system backup
+(`motion-eye-export-YYYY-MM-DD.json`).
 
 ## 5. Known limitations
 

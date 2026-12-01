@@ -1,7 +1,7 @@
-# Test Report — Phase 2C (complete offline MVP) · Phase 2B history below
+# Test Report — Phase 2C review fixes · Phase 2C · Phase 2B history below
 
 - **Date:** 2026-12-01
-- **Branch / PR:** `feat/phase-2b-game-ui` · PR #2
+- **Branch / PR:** `feat/phase-2c-offline-mvp` · PR #3 (earlier sections: PR #2)
 - **Environments:**
   - Agent container: Node.js 22.23.5, pnpm 10.34.9, system Chrome. Docker is available but cannot
     reach the registry.
@@ -11,7 +11,35 @@
   - **FAIL** = executed and failed
   - **NOT RUN** = not executed (never reported as PASS)
 
-## Phase 2C — complete offline MVP (latest)
+## Phase 2C review fixes (latest)
+
+Details per issue and pre-fix evidence: `docs/PHASE_2C_REVIEW_FIXES.md`.
+
+| Check                                                                                | Where                   | Result                                                                                                                                               |
+| ------------------------------------------------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile`                                                     | local + CI              | **PASS**                                                                                                                                             |
+| `pnpm format:check` / `pnpm lint` / `pnpm typecheck`                                 | local + CI              | **PASS**                                                                                                                                             |
+| `pnpm test` — 548 tests in 40 files (435 before + 113 new)                           | local + CI + Docker dev | **PASS 548 / 548**                                                                                                                                   |
+| P1 reproduction on the review commit `3a0238d`                                       | local                   | **FAIL as expected**: storage 45 / 52, practice lifecycle 8 / 31 (incl. 2 renderer), P2-01 4 / 8                                                     |
+| `pnpm test:quality` — 21,000 sets                                                    | local                   | **PASS** — R1–R4 0, R5 99.71 %, fallbacks 0                                                                                                          |
+| `pnpm build` (no harness)                                                            | local + CI              | **PASS** — 12 routes; `/dev/layout-fixture` 404; no debug panel / fixture / seed code in `.next/static`                                              |
+| `pnpm test:e2e` — 60 specs (54 before + 6 review)                                    | local + CI + Docker E2E | **PASS 60 / 60** (first full run: 59 / 60 — Phase 2B "21–22" phase-sampling assertion; passed 5 / 5 on repeat and in the full rerun; test unchanged) |
+| axe-core (existing scenarios)                                                        | E2E                     | **PASS** — 0 violations                                                                                                                              |
+| `pnpm screenshots` — Phase 2B + 2B review + 2C + 13 review captures                  | local                   | **PASS 17 / 17 capture tests**; images whose content changed were committed, random-content ones kept                                                |
+| Docker dev / prod / E2E jobs                                                         | GitHub Actions          | see the PR (run on the final commit)                                                                                                                 |
+| Real iOS / Android, WebKit, Firefox, real screen readers, real vibration / iOS audio | —                       | **NOT RUN**                                                                                                                                          |
+
+New test files: `storage-review-fixes.test.ts` (52), `practice-async-lifecycle.test.ts` (21),
+`local-data-review.test.ts` (20), `review-ui.test.tsx` (16), `countdown-mode.test.tsx` (2);
+`target-font.test.ts` +2. Changed by intent: `storage-recovery.test.ts` (`health()` gained
+`incomplete`), `local-data.test.ts` (export outcome wrapper, file name, backup key format),
+`phase-2c.spec.ts` (export file name; score sort starts with the current ruleset).
+E2E `phase-2c-review.spec.ts` (6): rapid pause / resume · practice data clear without reload ·
+partial export · failed export · cross-ruleset notice · damaged metadata + lagging stats.
+The final i18n copy change ("export game data" instead of "export a backup" in two notices) came after
+the local E2E run; it is covered by CI on the final commit.
+
+## Phase 2C — complete offline MVP
 
 Branch `feat/phase-2c-offline-mvp`. Details: `docs/PHASE_2C_IMPLEMENTATION.md`.
 

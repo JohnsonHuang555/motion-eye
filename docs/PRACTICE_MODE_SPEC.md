@@ -80,6 +80,25 @@ On pause (`GameController.pause` → `GameEngine.pause`):
 On resume: a new 3·2·1 countdown → a **new** question. The current stage size becomes the new baseline
 (that is usually why the session paused).
 
+### 4.1 Round attempts (Review P1-03)
+
+Pause / resume keeps the SAME session, so "is this the current session?" cannot tell a late callback of
+a voided round from the current one. Every round therefore runs as a **round attempt** — session +
+generation + question id (+ the renderer for renderer callbacks). Start, pause, resume, finish,
+interrupt, restart, dispose, presentation and each new round bump the generation. Countdown, mode-switch
+notice, fixation, prepare resolve / reject, playback completion / cancel / error, answer deadline and
+feedback callbacks check the attempt and the phase **before any side effect** (renderer, playback
+reference, snapshot, motion diagnostics, error handling). Only a failure of the current attempt is a
+`renderer-error`.
+
+- **Playback ownership:** `GameSession.clearPlaybackIfCurrent(p)` — a late outcome of an older playback
+  can never clear or replace a newer playback; pause still cancels the current one.
+- **Renderer:** a prepare that resumes after a newer prepare / clear / session is stale and rejects
+  without touching the DOM, the font state or the measurement (`prepareToken`).
+- **Renderer remount:** a callback from a replaced renderer is ignored; the round that lost its renderer
+  is voided (practice pauses with `stage-resized`; Classic stops with `renderer-error` as before).
+- **Countdown label:** the practice countdown says "Practice" and shows no level.
+
 **Effective practice time** = (end − start) − Σ paused intervals. Countdowns after a resume count as
 active time. `pausedMs` is reported separately.
 

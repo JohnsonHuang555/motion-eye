@@ -5,17 +5,23 @@ sync. All of it is **unverified client data** (see `docs/ANTI_CHEAT_SPEC.md`).
 
 ## 1. Keys owned by Motion Eye
 
-| Key                                          | Schema            | Content                                                                                                                          | Scope (clear action) |
-| -------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
-| `motion-eye:records`                         | V2 (`version: 2`) | Classic records (≤ 200), `lifetimeStats`, `rulesetBests`, ledger (≤ 1000 ids), quarantine (≤ 50), `meta` (+ optional `recovery`) | classic              |
-| `motion-eye:records:corrupted:<ts>`          | raw copy          | verified backup taken before a damaged payload is rewritten                                                                      | classic              |
-| `motion-eye:records:quarantine:<ts>`         | JSON array        | quarantine overflow backup                                                                                                       | classic              |
-| `motion-eye:practice:history`                | `version: 1`      | practice summaries (≤ 100), aggregate numbers only                                                                               | practice             |
-| `motion-eye:practice:history:corrupted:<ts>` | raw copy          | verified backup of a damaged practice history                                                                                    | practice             |
-| `motion-eye:practice:config`                 | `version: 1`      | last practice setup                                                                                                              | practice             |
-| `motion-eye:tutorial`                        | `version: 1`      | tutorial completed / skipped + time                                                                                              | tutorial             |
-| `motion-eye:settings`                        | `version: 1`      | settings (below)                                                                                                                 | settings             |
-| cookie `motion-eye-locale`                   | —                 | interface language (existing Phase 2B policy)                                                                                    | not managed here     |
+| Key                                               | Schema            | Content                                                                                                                          | Scope (clear action) |
+| ------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
+| `motion-eye:records`                              | V2 (`version: 2`) | Classic records (≤ 200), `lifetimeStats`, `rulesetBests`, ledger (≤ 1000 ids), quarantine (≤ 50), `meta` (+ optional `recovery`) | classic              |
+| `motion-eye:records:corrupted:<ts>:<id>`          | raw copy          | verified backup taken before a damaged payload is rewritten (legacy `…:<ts>` still recognised)                                   | classic              |
+| `motion-eye:records:quarantine:<ts>:<id>`         | JSON array        | quarantine overflow backup (legacy `…:<ts>` still recognised)                                                                    | classic              |
+| `motion-eye:practice:history`                     | `version: 1`      | practice summaries (≤ 100), aggregate numbers only                                                                               | practice             |
+| `motion-eye:practice:history:corrupted:<ts>:<id>` | raw copy          | verified backup of a damaged practice history (legacy `…:<ts>` still recognised)                                                 | practice             |
+| `motion-eye:practice:config`                      | `version: 1`      | last practice setup                                                                                                              | practice             |
+| `motion-eye:tutorial`                             | `version: 1`      | tutorial completed / skipped + time                                                                                              | tutorial             |
+| `motion-eye:settings`                             | `version: 1`      | settings (below)                                                                                                                 | settings             |
+| cookie `motion-eye-locale`                        | —                 | interface language (existing Phase 2B policy)                                                                                    | not managed here     |
+
+Backup keys (Review P2-03, `backup-key.ts`): `<prefix><timestamp>:<id>` with a random id
+(`crypto.randomUUID`, injectable in tests); an existing key is never reused or overwritten — if no free
+key can be produced the recovery is refused (`backup-failed`) and the original stays untouched. The
+prefixes are unchanged, so legacy `<prefix><timestamp>` backups are still owned and cleared. This does
+not address concurrent writes from several tabs (TD-01).
 
 The registry lives in `src/features/data/local-data.ts` (`OWNED_KEYS`). Only exact keys and the listed
 backup prefixes are ever touched; `localStorage.clear()` is never used; keys of other apps on the same
@@ -54,14 +60,37 @@ stay in memory). Applied before first paint by a tiny inline script (`html[data-
   summary (no per-question chart, answers or timings).
 - Practice: newest 100 summaries.
 
-## 5. Export format (`motion-eye-backup-YYYY-MM-DD.json`)
+## 5. Local game data export (`motion-eye-export-YYYY-MM-DD.json`) — Review P2-02
+
+**What it is:** a _local game data export_ — the validated Classic records, lifetime stats and ruleset
+bests, the practice history and the settings. **What it is not:** a system backup that can restore
+everything. Not included: corrupted / quarantine backups, the full session ledger, raw storage
+payloads, tutorial progress, cookies, debug data, other keys. There is **no import**.
+
+`buildExport()` reads through the same validating repositories the game uses (reads never write) and
+returns an outcome:
+
+| Outcome   | When                                                         | UI                                                                                      |
+| --------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `success` | every block read and valid (`empty: true` = no game records) | download starts; "file created, download started"; empty → "no game records yet"        |
+| `partial` | some blocks could not be read / were recovered               | warning lists the blocks; the player must choose "Export partial data anyway" or cancel |
+| `failed`  | storage unavailable, or no block could be read               | error, **no file**, never a success message, data untouched                             |
+
+Issues (`block` × `kind`): blocks `storage · classic · practice · settings`; kinds `unavailable ·
+read-error · parse-error · invalid · unsupported-schema · partial-recovery`. A missing key is empty
+data; an unreadable key is an issue and its block is `null` in the file — never `[]`. A failure to
+_start_ the download is reported as failed. Starting a download does not prove that a file was saved, so
+the UI says "download started" and never "backup complete".
 
 ```json
 {
   "exportSchemaVersion": 1,
   "kind": "motion-eye-local-data",
   "verification": "local-unverified",
-  "notice": "Local, unverified data …",
+  "scope": "game-data-export",
+  "completeness": "complete",
+  "issues": [],
+  "notice": "Local, unverified game data … not a complete system backup …",
   "exportedAt": "2026-12-01T03:00:00.000Z",
   "appVersion": "0.2.0",
   "classic": { "schemaVersion": 2, "records": [], "lifetimeStats": {}, "rulesetBests": {} },
@@ -70,44 +99,90 @@ stay in memory). Applied before first paint by a tiny inline script (`html[data-
 }
 ```
 
-Player-initiated download only. Not included: cookies, backups / quarantine, debug data, device
-fingerprints, other keys. **No import** in Phase 2C (conflict, validation and migration policies are not
-designed yet). A future import could only restore local, unverified data — never verified or
-leaderboard results.
+Export and clear are two separate player actions: exporting from a clear dialog never closes the dialog
+and never deletes anything. A future import could only restore local, unverified data — never verified
+or leaderboard results.
 
 ## 6. Clear data policy
 
-| Action                    | Removes                                                   | Keeps                                            |
-| ------------------------- | --------------------------------------------------------- | ------------------------------------------------ |
-| Clear Classic records     | `motion-eye:records` + its corrupted / quarantine backups | practice, tutorial, settings                     |
-| Clear practice history    | practice history (+ backups) and last practice config     | Classic, tutorial, settings                      |
-| Reset tutorial progress   | `motion-eye:tutorial`                                     | everything else                                  |
-| Reset settings            | `motion-eye:settings`                                     | all records, practice, tutorial; language cookie |
-| Clear all Motion Eye data | every owned key above, backups included                   | other apps' keys; language cookie                |
+| Action                    | Removes                                                                                        | Keeps                                            |
+| ------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| Clear Classic records     | `motion-eye:records` + its corrupted / quarantine backups                                      | practice, tutorial, settings                     |
+| Clear practice data       | practice history (+ backups) and last practice config, including the in-memory config fallback | Classic, tutorial, settings                      |
+| Reset tutorial progress   | `motion-eye:tutorial`                                                                          | everything else                                  |
+| Reset settings            | `motion-eye:settings`                                                                          | all records, practice, tutorial; language cookie |
+| Clear all Motion Eye data | every owned key above, backups included                                                        | other apps' keys; language cookie                |
 
 Every action has a confirmation dialog that lists exactly what is removed, states that it cannot be
-undone (data actions) and offers "Export a backup first". Each removal is verified (read back); failures
+undone (data actions) and offers "Export game data first". The practice scope is one unit (history,
+its backups and the setup); there is no history-only action. Clearing it also forgets the in-memory
+PracticeConfig fallback of every repository instance (`resetPracticeConfigMemory`, Review P2-01) unless
+the stored config could not be removed. Other module caches are keyed by the raw stored strings
+(Profile, Records summary) or reload on `motion-eye:data-changed` (Settings), so they follow a clear
+without a page reload. Each removal is verified (read back); failures
 are reported. A same-tab `motion-eye:data-changed` event (plus the cross-tab `storage` event) refreshes
 Home, Profile, History and Settings immediately. Data management lives on `/settings`, a separate page:
 no Classic session is running there.
 
-## 7. Recovery policy (TD-03, `local-storage-repository.ts`)
+## 7. Recovery policy (TD-03, `local-storage-repository.ts`; Review P1-01 / P1-02)
 
 States reported by `health()`:
 
-1. **ok** — complete valid data (`lastRecovery` if it was recovered earlier);
+1. **ok** — complete valid data; `lastRecovery` and `incomplete` if it was recovered earlier;
 2. **partial** — some blocks damaged; valid, consistent blocks kept (`issues`, `incomplete`);
 3. **unrecoverable** — unreadable JSON / structure;
 4. **unsupported** — newer schema version (read-only).
 
-Rules: each block (records, lifetimeStats, each ruleset best, ledger, quarantine, meta) is validated on
-its own. A broken record goes to quarantine; it never resets statistics. Damaged lifetime stats become
-the larger of the stored totals and the totals of the surviving records (a lower bound), with best values
-lifted by `max` only; a missing / damaged ruleset best is rebuilt from that ruleset's surviving records;
-lifetime and bests that disagree are both kept and flagged (`stats-mismatch`) — two possibly overlapping
-histories are never added. Ledger / quarantine / meta are rebuilt. Original ruleset versions are kept.
-No lost run is invented and no session is counted twice. Before any recovered payload is written the
-raw value is copied to `motion-eye:records:corrupted:<ts>` and read back; if that fails nothing is
-written (`backup-failed`). The written payload records `meta.recovery = { at, state, issues, backupKey }`
-(an optional field — Schema V2 stays compatible). Profile shows a player-facing notice without low-level
-details.
+### 7.1 Runtime validation (P1-01)
+
+No persisted value is trusted by type assertion. Each block is validated on its own:
+
+| Block           | Rule                                                                                                                | Invalid →                                        |
+| --------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `meta`          | plain object; `appVersion` 1–64 chars; `updatedAt` finite epoch ≥ 0; `migratedFrom` absent or `1`                   | field rebuilt, issue `meta`                      |
+| `meta.recovery` | optional; plain object; `at` epoch; `state` ∈ partial/unrecoverable; `issues` unique known issues; valid backup key | dropped, issues `meta` + `recovery-note`         |
+| `records`       | array; each record validated; duplicates by session id removed; > 200 trimmed                                       | invalid → quarantine                             |
+| `rulesetBests`  | plain object (not an array); each entry validated, key = its ruleset                                                | entry dropped / rebuilt, issue `rulesetBests`    |
+| `lifetimeStats` | validated incl. invariants                                                                                          | rebuilt lower bound, issue `lifetimeStats`       |
+| ledger          | array of ≤ 1000 unique session ids (1–128 chars)                                                                    | rebuilt from records + valid ids, issue `ledger` |
+| `quarantine`    | array of `{ reason ≤ 2000 chars, at epoch, value }`                                                                 | invalid entries dropped, issue `quarantine`      |
+
+Only a **validated** note may acknowledge (suppress re-reporting of) `stats-mismatch` / `stats-conflict`.
+An unvalidated note acknowledges nothing; because what it said is lost, `recovery-note` counts as
+"possibly incomplete".
+
+### 7.2 Cross-block consistency (P1-02)
+
+The valid, de-duplicated records (before the retention trim) are a **provable lower bound**:
+
+- per ruleset: `games`, `bestScore` (+ its session / time), `highestPassedLevel`, `maxCombo` (max) and
+  `fastestSuccessfulBaseDurationMs` (min). A best behind on any field is lifted field by field;
+- career: `totalGames`, `totalCorrect`, `totalWrong`, `totalTimeout`, `totalPlaytimeMs` (max per counter),
+  `bestScore`, `highestPassedLevel`, `maxCombo` (max), fastest (min), `firstCompletedAt` (min),
+  `lastCompletedAt` (max); ruleset bests lift the career best values too.
+
+Two lower bounds are combined per field — never added. `totalAnswered` is not taken from either side but
+set to `totalCorrect + totalWrong`. With two self-consistent inputs this keeps every invariant
+(`timeout ≤ wrong`, `maxCombo ≤ correct`, `first ≤ last`, fastest only with a success); the result is
+validated again. A best value that the career counters cannot hold (e.g. a ruleset combo larger than all
+known correct answers) is **not forced in**: the stored value is kept and `stats-conflict` is reported.
+A best naming a surviving session whose record disagrees with it is kept as stored and reported
+(`stats-conflict`). Lifetime vs. the sum of ruleset game counts that disagree are both kept
+(`stats-mismatch`).
+
+Recovery classes: (1) complete and consistent → `ok`; (2) valid blocks kept as they are; (3) values the
+records prove → lifted lower bounds, flagged `incomplete`; (4) history beyond the records that cannot be
+confirmed → kept as stored, flagged; (5) unreadable → `unrecoverable`, original backed up first. Nothing
+is invented: no lost run, no answer count, no record made from a ruleset-best summary.
+
+### 7.3 Writing a recovery and keeping the notice
+
+Before any recovered payload is written the raw value is copied to a new
+`motion-eye:records:corrupted:<ts>:<id>` key and read back; if that fails nothing is written
+(`backup-failed`). Unknown newer schema versions are never written. The payload records
+`meta.recovery = { at, state, issues, backupKey }` (optional field — Schema V2 stays compatible). The
+issues of an earlier note are **merged** into a later one and the note is carried by every later save,
+so "career statistics may be incomplete" is not cleared by the next game; it disappears only when the
+player clears Classic data. Profile shows "may be incomplete" for incomplete notes and "repaired, no
+career stats lost" otherwise — never low-level details. Recovery is idempotent: reads never write, a
+second read finds nothing new, a reload sees the same state.
