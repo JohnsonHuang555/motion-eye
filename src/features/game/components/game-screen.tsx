@@ -23,6 +23,7 @@ import { isDebugPanelEnabled, isTestHarnessEnabled } from '@/config/features';
 import { SiteHeader } from '@/site/site-header';
 import { RULESET_VERSION } from '../domain/types';
 import { parseHarnessParams } from '../hooks/harness-params';
+import { useFeedbackEffects } from '../hooks/use-feedback-effects';
 import { useGameKeyboard } from '../hooks/use-game-keyboard';
 import { useGameSession, type GameSessionHandle } from '../hooks/use-game-session';
 import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
@@ -49,6 +50,7 @@ export function GameScreen() {
   const handle = useGameSession(options);
   const [presentation] = useState(createPresentationStore);
   useRunPresentation(handle, presentation);
+  useFeedbackEffects(handle.store, presentation);
   const [exitOpen, setExitOpen] = useState(false);
   const exitOpenRef = useRef(false);
   useEffect(() => {
