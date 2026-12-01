@@ -7,8 +7,8 @@
 import type { TrendPoint } from './profile-model';
 
 const W = 640;
-const H = 240;
-const PAD = { l: 48, r: 16, t: 16, b: 26 };
+const H = 260;
+const PAD = { l: 76, r: 16, t: 18, b: 34 };
 
 export function TrendChart({
   points,
@@ -57,7 +57,7 @@ export function TrendChart({
             y={y(v) + 4}
             textAnchor="end"
             fill="var(--color-text-3)"
-            fontSize="12"
+            fontSize="18"
             fontFamily="var(--font-mono)"
           >
             {format(v)}
@@ -82,10 +82,10 @@ export function TrendChart({
           fill="var(--color-secondary)"
         />
       ))}
-      <text x={PAD.l} y={H - 6} fill="var(--color-text-3)" fontSize="12">
+      <text x={PAD.l} y={H - 6} fill="var(--color-text-3)" fontSize="18">
         {n > 0 ? '1' : ''}
       </text>
-      <text x={W - PAD.r} y={H - 6} textAnchor="end" fill="var(--color-text-3)" fontSize="12">
+      <text x={W - PAD.r} y={H - 6} textAnchor="end" fill="var(--color-text-3)" fontSize="18">
         {n > 1 ? String(n) : ''}
       </text>
     </svg>

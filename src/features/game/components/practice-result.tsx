@@ -113,6 +113,7 @@ export function PracticeResult() {
           icon="timer"
           label={t('practice.result.effective')}
           value={duration(summary.effectiveMs)}
+          text
           sub={
             summary.pausedMs > 0
               ? t('practice.result.pausedFor', { time: duration(summary.pausedMs) })

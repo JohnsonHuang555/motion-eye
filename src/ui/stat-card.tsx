@@ -7,12 +7,15 @@ export function StatCard({
   sub,
   icon,
   testId,
+  text = false,
 }: {
   label: string;
   value: ReactNode;
   sub?: ReactNode | undefined;
   icon?: IconName | undefined;
   testId?: string | undefined;
+  /** Text values (dates, durations): smaller, may wrap — never clipped on narrow screens. */
+  text?: boolean | undefined;
 }) {
   return (
     <div className="bg-surface border-border flex min-w-0 flex-col gap-1.5 rounded-md border px-5 py-[18px] max-sm:px-4">
@@ -21,7 +24,11 @@ export function StatCard({
         {label}
       </dt>
       <dd
-        className="m-0 font-mono text-[clamp(20px,6.2vw,28px)] leading-[1.1] font-bold whitespace-nowrap tabular-nums"
+        className={
+          text
+            ? 'm-0 text-[clamp(16px,4.4vw,22px)] leading-[1.2] font-bold break-words'
+            : 'm-0 font-mono text-[clamp(20px,6.2vw,28px)] leading-[1.1] font-bold whitespace-nowrap tabular-nums'
+        }
         data-testid={testId}
       >
         {value}

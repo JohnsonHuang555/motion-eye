@@ -179,16 +179,19 @@ export function ProfilePage() {
                 icon="timer"
                 label={t('profile.playtime')}
                 value={duration(life.totalPlaytimeMs)}
+                text
               />
               <StatCard
                 icon="sun"
                 label={t('profile.firstGame')}
                 value={life.firstCompletedAt === null ? dash : date(life.firstCompletedAt)}
+                text
               />
               <StatCard
                 icon="restart"
                 label={t('profile.lastPlayed')}
                 value={life.lastCompletedAt === null ? dash : date(life.lastCompletedAt)}
+                text
               />
             </dl>
           </section>
