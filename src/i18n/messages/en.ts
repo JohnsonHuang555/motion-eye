@@ -409,7 +409,7 @@ export const en: Record<MessageKey, string> = {
   'profile.local.browser': 'Your records are stored in this browser only.',
   'profile.local.noSync': 'They are not synced to other devices or browsers.',
   'profile.local.clearWarning':
-    'Clearing browser data may delete them — you can export a backup in Settings.',
+    'Clearing browser data may delete them — you can export your game data in Settings.',
   'profile.recovery.partial':
     'Part of your local records was damaged; everything that could be verified was kept.',
   'profile.recovery.partialIncomplete':
