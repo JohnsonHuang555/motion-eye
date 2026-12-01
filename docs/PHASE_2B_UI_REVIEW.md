@@ -212,3 +212,19 @@ After approval these screenshots become `toHaveScreenshot` baselines (TD-05).
 - The mode-switch notice also covers the random ready delay of that one question (TD-04).
 - Fonts: the screenshots were rendered on Linux Chrome. On macOS and Windows, Inter, Noto Sans TC and
   JetBrains Mono are the same self-hosted files, so the look should match apart from anti-aliasing.
+
+## Review fixes (after the first Phase 2B review)
+
+See `docs/PHASE_2B_REVIEW_FIXES.md`. Design-relevant changes (no redesign of hero, logo, palette,
+stage, keypad, result layout or navigation):
+
+- The Lv.7 notice is now followed by the normal fixation screen (centre mark + input hint) before the
+  target moves (`docs/screenshots/phase-2b-review/desktop-lv7-notice.png`, `desktop-mode-switch-ready.png`).
+- HUD numbers: full below 1,000,000 (100,000 on phones / short landscape), then compact
+  ("1.25M" / "125萬"); the result always shows the full score
+  (`mobile-*-hud-high.png`, `mobile-360-result-large-score-*.png`).
+- On short landscape the combo multiplier pill and the "last life" word are screen-reader only.
+- The tutorial has an error card with Retry (`tutorial-error-retry.png`).
+- Home lede: 「每答對兩題提升一級，挑戰將逐步變得更困難。」 / "… with progressively harder challenges."
+
+These captures are for review; they are **not** approved baselines (TD-05).

@@ -11,6 +11,30 @@
   - **FAIL** = executed and failed
   - **NOT RUN** = not executed (never reported as PASS)
 
+## Phase 2B review fixes (latest)
+
+Details per issue: `docs/PHASE_2B_REVIEW_FIXES.md`.
+
+| Check                                                                  | Where                   | Result                                                                  |
+| ---------------------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile` (adds `axe-core` as a dev dependency) | local + CI              | **PASS**                                                                |
+| `pnpm format:check` / `pnpm lint` / `pnpm typecheck`                   | local + CI              | **PASS**                                                                |
+| `pnpm test` — 322 tests in 29 files (257 before + 65 new)              | local + CI + Docker dev | **PASS 322 / 322**                                                      |
+| `pnpm test:quality` — 21,000 sets                                      | local                   | **PASS** — R1–R4 0, R5 99.71 %, fallbacks 0                             |
+| `pnpm build` (no harness)                                              | local + CI              | **PASS** — `/dev/layout-fixture` 404; debug panel / fixture not bundled |
+| `pnpm test:e2e` — 38 specs (22 before + 11 HUD stress + 5 review)      | local + CI + Docker E2E | **PASS 38 / 38**                                                        |
+| axe-core (jsdom component tests; Chromium on `/tutorial` and `/play`)  | local + CI              | **PASS** — 0 violations (one rule excluded on `/play`, TD-07)           |
+| HUD stress: 6 viewports × 5 values × zh-TW / en                        | local + CI              | **PASS** — no overflow, no overlap, stage box unchanged                 |
+| `pnpm screenshots` — 34 Phase 2B + 12 review captures                  | local                   | **PASS** (captures, not approved baselines)                             |
+| Docker dev / prod / E2E jobs                                           | GitHub Actions          | see PR #2 (run on the final commit)                                     |
+| Real iOS / Android toolbar (P2-03, TD-06)                              | —                       | **NOT RUN**                                                             |
+| Real screen-reader pass, WebKit, Firefox                               | —                       | **NOT RUN**                                                             |
+
+New test files: `use-game-keyboard.test.tsx` (17), `stage-a11y.test.tsx` (8),
+`tutorial-lifecycle.test.tsx` (13), `ready-notice.test.ts` (8), `hud-large-numbers.test.tsx` (14),
+`viewport-units.test.tsx` (2); `translate.test.ts` +2, `game-ui.test.tsx` +1;
+E2E `hud-stress.spec.ts` (11), `phase-2b-review.spec.ts` (5).
+
 ## Phase 2B summary
 
 | Check                                                              | Where                   | Result                                                  |

@@ -2,7 +2,7 @@
 
 **See Fast. Think Fast. Rank Up.** — a casual competitive web game about dynamic visual recognition.
 A number flies across the screen once; answer after it has completely left. Every two correct answers
-make it faster and, later, longer. _Not a medical vision test._
+raise your level, with progressively harder challenges. _Not a medical vision test._
 
 > **Phase 2B — prototype UI/UX.** Home, mode selection, an interactive tutorial and the full game
 > screen of Prototype V1.1 on top of the Phase 2A engine, in Traditional Chinese and English, for

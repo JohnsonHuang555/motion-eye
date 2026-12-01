@@ -256,6 +256,11 @@ Save results are shown on the result screen; a failed save never hides the resul
 - Debug sessions (`isDebug: true`) are never stored; the engine refuses debug-only operations otherwise.
 - Test harness: `/play?level=&seed=&lives=&content=` creates a debug session when
   `NODE_ENV !== 'production'` or `NEXT_PUBLIC_ENABLE_TEST_HARNESS=true` (E2E build only).
+- Layout fixture (Phase 2B review): `/dev/layout-fixture?score=&level=&combo=&lives=&digits=&input=&view=result`
+  renders the real play layout from a **static snapshot** (no controller, engine, repository or
+  storage; commands are no-ops) so extreme values can be checked. Same switch as the harness; any other
+  build returns 404 (verified: `curl` → 404 on a plain `pnpm build`, fixture code absent from
+  `.next/static`).
 
 ## 10. Testing strategy
 
@@ -300,8 +305,27 @@ All routes are rendered dynamically because the root layout reads the locale coo
   - `presentation/result-model.ts` (score curve, best state).
 - **Controller snapshot extension (minimal):** `answerLog`, available only in COMPLETED / GAME_OVER, for
   the result chart. Covered by a controller test. No domain change.
-- **Keyboard:** `useGameKeyboard(store, commands, isBlocked)`. While the exit dialog is open, answer
-  shortcuts are disabled; time is never paused.
+- **Keyboard (Phase 2B review P1-01):** `useGameKeyboard(store, commands, isBlocked)` +
+  `hooks/keyboard-policy.ts` (`mayHandleShortcut`). A game shortcut is ignored when the event is
+  `defaultPrevented`, composing (`isComposing` / keyCode 229), has Ctrl/Meta/Alt, is an auto-repeat
+  (except Backspace), targets an editable element (input/textarea/select/contenteditable), or a modal
+  dialog is open. **Enter** submits only a complete typed answer and only when focus is not on an
+  interactive element — a focused button keeps its native Enter/Space activation (Exit opens the dialog,
+  Clear clears, a keypad key types, Confirm submits once). Digits, Backspace, Delete and 1–4 keep
+  working while focus is on a game button (mouse/touch then keyboard). `preventDefault` only when a
+  shortcut was handled. Focus outlines are untouched. The result screen's `R` and the tutorial's 1–4
+  use the same policy. While the exit dialog is open, shortcuts are disabled; time is never paused.
+- **Stage semantics (P1-02):** `StageFrame` is a labelled `<section>` (region), not `role="img"`, so
+  the tutorial card, overlays (`role=status`) and their buttons stay in the accessibility tree. Corner
+  ticks, the fixation mark and the moving target are `aria-hidden`. The countdown and HUD values are
+  exposed as `sr-only` text (no `aria-label` on generic elements); the answer timer is `role=timer`
+  (not live) so it is never announced per frame.
+- **READY sub-stage (P2-04, TD-04):** `snapshot.readyStage` = `notice | fixation | null`. On the first
+  typed question after choice mode the controller shows the notice for `MODE_SWITCH_NOTICE_MS` (2500),
+  then a separate fixation period of `READY_MIN..READY_MAX` (800–1500), then PLAYING. Still one engine
+  phase (READY), one timing draw per READY (the fixation length, drawn at the same point as before),
+  both timers bound to the session and re-checked against the question id. `modeSwitchNotice` keeps its
+  meaning ("this READY starts with the notice").
 
 ### Layout contract (stage stability)
 
@@ -313,8 +337,18 @@ The stage's displayed size is a function of the viewport only:
 - **`land-short`** (landscape, height ≤ 500): HUD across the top, then stage | answer panel
   `min(340 px, 48 %)`.
 
+Height: the play and tutorial layouts use `h-svh` (small viewport). Landscape stages are
+height-bound, so `dvh` would resize them when a mobile toolbar shows/hides and could trip the
+`stage-resized` interruption mid-run (P2-03). Portrait phones are width-bound and keep `min-h-dvh`.
+Real-device confirmation is NOT RUN (TD-06).
+
 The answer area is a fixed box and its content changes with the phase. The HUD has a fixed height and
-uses `nowrap` text. Phase or language changes therefore cannot resize the stage, and the Phase 2A
+uses `nowrap` text. Large numbers (P2-02): the HUD score / best use `Translator.compact` — the full
+grouped number below 1,000,000 (below 100,000 on `phone` / `land-short`), otherwise a compact form
+that truncates (1,259,999 → "1.25M" / "125萬"); the full value is always in screen-reader text. The
+result screen always shows the full score; its font size shrinks only when the number would not fit
+the column (`min(clamp(64px,9vw,112px), 100cqi / (0.6 × length))`). On `land-short` the combo
+multiplier pill and the "last life" word move to screen-reader text (icons remain). Phase or language changes therefore cannot resize the stage, and the Phase 2A
 resize policy is unchanged. E2E test 21–22 checks both points.
 
 ### i18n
@@ -335,6 +369,13 @@ resize policy is unchanged. E2E test 21–22 checks both points.
 - the DOM renderer and Target Font Policy;
 - `planMotion` (base duration 3000 ms — tutorial pacing, not a game rule);
 - `generateNumberContent` / `generateChoiceOptions`, with its own random source.
+
+Lifecycle (P2-01): each demo is an **attempt** with an id; only one can be live (a second Start is
+ignored). Cancelling (skip, leave, unmount, Strict Mode remount) clears the fixation timer, cancels the
+playback and clears the target; every async continuation checks it is still the live attempt, so stale
+callbacks never touch state. A prepare failure or a non-completed playback shows an error card with
+Retry and Skip (never stuck in "moving"). The renderer factory and fixation length are injectable
+props used only by component tests.
 
 It does not use `GameController`, `GameSession` or the engine. It never touches records, lifetime
 stats, personal bests, seeds or lives. Progress is stored in `localStorage["motion-eye:tutorial"]` as

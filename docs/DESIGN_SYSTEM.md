@@ -69,6 +69,19 @@ Sizes:
 - Labels: 12–14 px.
 - Stage text: scales with container query units (`cqi`) so it follows the stage's size.
 
+Large numbers (Phase 2B review P2-02):
+
+| Where                             | Rule                                                                                    |
+| --------------------------------- | --------------------------------------------------------------------------------------- |
+| HUD score / best (wide)           | full grouped number up to 999,999; from 1,000,000 compact, truncated (`1.25M`, `125萬`) |
+| HUD score (`phone`, `land-short`) | full up to 99,999; from 100,000 compact (`999K`, `99.9萬`)                              |
+| Screen readers                    | always the full value (`sr-only` text)                                                  |
+| Result final score                | always the full number; size `min(clamp(64px, 9vw, 112px), 100cqi / (0.6 × chars))`     |
+| Result stat cards                 | equal columns (`minmax(0,1fr)`), value size `clamp(20px, 6.2vw, 28px)`                  |
+
+Lives, level and score keep priority. On `land-short` the combo multiplier pill and the "last life"
+word become screen-reader text (the struck-through life icons stay). Scores are never capped.
+
 ### Spacing, radius, elevation, z-index, motion
 
 - **Spacing:** Tailwind 4 px scale. The prototype values 4, 8, 12, 16, 24, 32, 48 and 64 all fall on it.
@@ -81,13 +94,13 @@ Sizes:
 
 ### Breakpoints and variants
 
-| Name               | Media query                        | Purpose                                                           |
-| ------------------ | ---------------------------------- | ----------------------------------------------------------------- |
-| `sm` / `md` / `lg` | 600 / 900 / 1200 px                | site layouts (the prototype's 599 / 899 px container breakpoints) |
-| `phone`            | `max-width: 599.98px` and portrait | game: one-row HUD, full-width stage, answers below                |
-| `land-short`       | landscape and `max-height: 500px`  | game: stage left, answers right, compact HUD                      |
-| `short`            | `max-height: 700px`                | game: shorter answer area                                         |
-| `can-hover`        | `hover: hover` and `pointer: fine` | keyboard hints, hover styles (hidden on touch)                    |
+| Name               | Media query                        | Purpose                                                                   |
+| ------------------ | ---------------------------------- | ------------------------------------------------------------------------- |
+| `sm` / `md` / `lg` | 600 / 900 / 1200 px                | site layouts (the prototype's 599 / 899 px container breakpoints)         |
+| `phone`            | `max-width: 599.98px` and portrait | game: one-row HUD, full-width stage, answers below                        |
+| `land-short`       | landscape and `max-height: 500px`  | game: stage left, answers right, compact HUD (play/tutorial height `svh`) |
+| `short`            | `max-height: 700px`                | game: shorter answer area                                                 |
+| `can-hover`        | `hover: hover` and `pointer: fine` | keyboard hints, hover styles (hidden on touch)                            |
 
 ## Components
 
@@ -98,7 +111,7 @@ Sizes:
 - `Card` / `Panel`.
 - `Badge`: neutral, primary, blue, warn, danger, success and soon tones.
 - `ComingSoon`.
-- `Dialog`: focus moves in, Tab is trapped, Esc closes, focus returns afterwards; it becomes a bottom sheet below 600 px.
+- `Dialog`: focus moves in, Tab is trapped, Esc closes, focus returns afterwards; it becomes a bottom sheet below 600 px. While a modal dialog is open, game shortcuts are off (the run is never paused).
 - `Toast`.
 - `ProgressBar`, `SectionHeading`, `StatCard`, `EmptyState`, `LoadingState`.
 - `BrandLogo` / `BrandMark`.
@@ -109,7 +122,7 @@ Sizes:
 **Game (`src/features/game/components`):**
 
 - HUD: `GameHud` (`LifeIndicator`, `LevelIndicator`, `ComboIndicator`, `ScoreDisplay`, `PersonalBestIndicator`).
-- Stage: `GameStage`, `StageFrame`.
+- Stage: `GameStage`, `StageFrame` (a labelled region; decorative parts and the target are `aria-hidden`).
 - Overlays: `CountdownOverlay`, `ReadyOverlay` (includes `ModeSwitchNotice`), `FeedbackOverlay`.
 - Answering: `AnswerArea`, `AnswerOptions`, `AnswerInput`, `NumberKeypad`, `AnswerTimer`.
 - End of run: `GameResult`, `ScoreChart`, `InterruptedView`, `ExitDialog`.
