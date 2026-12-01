@@ -183,7 +183,9 @@ test('2C-12/13 history sort / ruleset filter / detail and progress charts use re
   await page.goto('/history');
   await expect(page.getByTestId('history-row')).toHaveCount(12);
   await page.getByTestId('history-sort').getByText('分數最高').click();
-  await expect(page.getByTestId('history-row').first()).toHaveAttribute('data-session', 'seed-12');
+  // Review P2-04: score sort starts with the current ruleset (seed-12 is a gbs-0.0 run)
+  await expect(page.getByTestId('history-ruleset')).toHaveValue('gbs-0.1');
+  await expect(page.getByTestId('history-row').first()).toHaveAttribute('data-session', 'seed-11');
   await page.getByTestId('history-ruleset').selectOption('gbs-0.0');
   await expect(page.getByTestId('history-row')).toHaveCount(3);
   await page.getByTestId('history-row').first().click();
@@ -288,7 +290,7 @@ test('2C-18/19 export JSON; clearing is confirmed, scoped and updates every page
     page.waitForEvent('download'),
     page.getByTestId('data-export').click(),
   ]);
-  expect(download.suggestedFilename()).toMatch(/^motion-eye-backup-\d{4}-\d{2}-\d{2}\.json$/);
+  expect(download.suggestedFilename()).toMatch(/^motion-eye-export-\d{4}-\d{2}-\d{2}\.json$/);
   const json = JSON.parse(
     await (await download.createReadStream()).toArray().then((b) => Buffer.concat(b).toString()),
   );
