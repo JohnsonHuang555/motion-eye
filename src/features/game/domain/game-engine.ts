@@ -1,9 +1,13 @@
 /**
- * GameEngine — the authoritative rules + state machine for one session (classic · number).
+ * GameEngine — the authoritative rules + state machine for one session (number content).
+ * Mode-specific rules come from a {@link ModePolicy} (Classic = GBS v0.1; Practice = fixed difficulty,
+ * no lives / level-up / points, pausable, can finish early). One engine, no copies.
  *
  *   IDLE → COUNTDOWN → READY → PLAYING → ANSWERING → FEEDBACK ─┬─ lives > 0 → READY
  *                                                               └─ lives = 0 → COMPLETED → GAME_OVER
  *   IDLE … FEEDBACK (non-final) → INTERRUPTED (terminal)
+ *   Practice only: COUNTDOWN … FEEDBACK (non-final) → PAUSED → COUNTDOWN (a new question follows);
+ *                  any unfinished phase → COMPLETED via finish().
  *
  * - Pure: time comes from the injected Clock, randomness from the injected RandomSource.
  * - Every operation validates the phase and the question id; stale calls are rejected.
@@ -23,12 +27,15 @@ import type {
   GameResult,
   GameStatistics,
   MonotonicMs,
+  PauseReason,
   Question,
   QuestionId,
   RandomSource,
   SessionId,
 } from './types';
-import { getDifficulty, levelForCorrectCount, COUNTDOWN_STEPS } from './difficulty';
+import { COUNTDOWN_STEPS } from './difficulty';
+import { classicPolicy, practicePolicy, type ModePolicy } from './mode-policy';
+import { validatePracticeConfig } from './practice';
 import { accuracyOf, pointsFor } from './scoring';
 import { generateChoiceOptions, generateNumberContent } from './question-generator';
 import { isCorrect, validateAnswer } from './answer-validator';
@@ -53,6 +60,7 @@ export class GameEngine {
   readonly config: GameConfig;
   private readonly clock: Pick<Clock, 'now' | 'wallNow'>;
   private readonly random: RandomSource;
+  readonly policy: ModePolicy;
 
   private currentPhase: GamePhase = { name: 'IDLE' };
   private s: Mutable<GameStatistics>;
@@ -63,6 +71,9 @@ export class GameEngine {
   private startedMono: MonotonicMs | null = null;
   private startedWall: number | null = null;
   private lockedResult: GameResult | null = null;
+  /** Total paused time (practice); excluded from the run duration. */
+  private pausedTotal = 0;
+  private endedBy: 'limit' | 'player' | null = null;
   private genStats = { choiceQuestions: 0, fallbacks: 0 };
 
   constructor(options: GameEngineOptions) {
@@ -75,6 +86,10 @@ export class GameEngine {
     this.config = config;
     this.clock = options.clock;
     this.random = options.random;
+    if (config.mode === 'practice') {
+      if (!config.practice) throw new RangeError('practice config required');
+      this.policy = practicePolicy(validatePracticeConfig(config.practice));
+    } else this.policy = classicPolicy;
     this.s = {
       score: 0,
       level: config.startLevel,
@@ -114,6 +129,17 @@ export class GameEngine {
   }
   get isCompleted(): boolean {
     return this.lockedResult !== null;
+  }
+  /** Total paused time so far (practice); 0 for Classic. Includes a pause still in progress. */
+  get pausedMs(): number {
+    const p = this.currentPhase;
+    return (
+      this.pausedTotal + (p.name === 'PAUSED' ? Math.max(0, this.clock.now() - p.pausedAt) : 0)
+    );
+  }
+  /** Practice: why the session completed (`limit` = round limit reached, `player` = ended early). */
+  get completedBy(): 'limit' | 'player' | null {
+    return this.endedBy;
   }
 
   // —— Transitions ————————————————————————————————————————————————————————
@@ -157,6 +183,7 @@ export class GameEngine {
     if (p.name !== 'PLAYING') return no(this.rejectionForPhase());
     if (p.question.id !== questionId) return no('stale-question');
     const openedAt = this.clock.now();
+    // Practice with the timer off: answerTimeMs = Infinity → the deadline is never reached.
     const deadline = openedAt + p.question.answerTimeMs;
     this.currentPhase = {
       name: 'ANSWERING',
@@ -185,9 +212,11 @@ export class GameEngine {
     if (!validation.valid) return no('invalid-answer');
     const now = this.clock.now();
     if (now >= p.deadline)
-      return ok(this.settle(p.question, 'timeout', submission.value, now, p.actualTravelMs));
+      return ok(this.settle(p.question, 'timeout', submission.value, now, p.actualTravelMs, null));
     const outcome = isCorrect(p.question, submission.value) ? 'correct' : 'wrong';
-    return ok(this.settle(p.question, outcome, submission.value, now, p.actualTravelMs));
+    return ok(
+      this.settle(p.question, outcome, submission.value, now, p.actualTravelMs, now - p.openedAt),
+    );
   }
 
   /** Timer path. Rejected (no life lost) when called before the deadline — callers must reschedule. */
@@ -202,7 +231,7 @@ export class GameEngine {
     if (p.question.id !== questionId) return no('stale-question');
     const now = this.clock.now();
     if (now < p.deadline) return no('deadline-not-reached');
-    return ok(this.settle(p.question, 'timeout', null, now, p.actualTravelMs));
+    return ok(this.settle(p.question, 'timeout', null, now, p.actualTravelMs, null));
   }
 
   /** Debug sessions only: settle the current question as a time-out immediately. */
@@ -211,7 +240,7 @@ export class GameEngine {
     const p = this.currentPhase;
     if (p.name !== 'ANSWERING') return no(this.rejectionForPhase());
     if (p.question.id !== questionId) return no('stale-question');
-    return ok(this.settle(p.question, 'timeout', null, this.clock.now(), p.actualTravelMs));
+    return ok(this.settle(p.question, 'timeout', null, this.clock.now(), p.actualTravelMs, null));
   }
 
   /** FEEDBACK → READY (next question) or → COMPLETED after the final answer. */
@@ -237,10 +266,53 @@ export class GameEngine {
     return ok(p.result);
   }
 
+  /**
+   * Practice only: pause. A question that is not settled yet (READY / PLAYING / ANSWERING) is voided —
+   * it never counts as wrong, time-out or completed. A settled answer (FEEDBACK) stays settled.
+   */
+  pause(reason: PauseReason): EngineResult<void> {
+    if (!this.policy.canPause) return no('invalid-phase');
+    if (this.lockedResult) return no('completed');
+    const n = this.currentPhase.name;
+    if (n === 'PAUSED') return ok(undefined);
+    if (!['COUNTDOWN', 'READY', 'PLAYING', 'ANSWERING', 'FEEDBACK'].includes(n))
+      return no(this.rejectionForPhase());
+    this.currentPhase = { name: 'PAUSED', reason, pausedAt: this.clock.now() };
+    return ok(undefined);
+  }
+
+  /** Practice only: PAUSED → COUNTDOWN(3). The next question is a NEW one. */
+  resume(): EngineResult<number> {
+    const p = this.currentPhase;
+    if (p.name !== 'PAUSED') return no(this.rejectionForPhase());
+    this.pausedTotal += Math.max(0, this.clock.now() - p.pausedAt);
+    this.currentPhase = { name: 'COUNTDOWN', remaining: COUNTDOWN_STEPS };
+    return ok(COUNTDOWN_STEPS);
+  }
+
+  /**
+   * Practice only: the player ends the session. An unsettled question is voided; settled answers form
+   * the result. Idempotent once completed.
+   */
+  finish(): EngineResult<GameResult> {
+    if (!this.policy.canFinishEarly) return no('invalid-phase');
+    if (this.lockedResult) return ok(this.lockedResult);
+    const p = this.currentPhase;
+    if (p.name === 'IDLE' || p.name === 'INTERRUPTED') return no(this.rejectionForPhase());
+    const now = this.clock.now();
+    if (p.name === 'PAUSED') this.pausedTotal += Math.max(0, now - p.pausedAt);
+    this.endedBy = 'player';
+    this.lockedResult = this.buildResult(now);
+    this.currentPhase = { name: 'COMPLETED', result: this.lockedResult };
+    return ok(this.lockedResult);
+  }
+
   /** Abort an unfinished run. A completed run can never be turned into an interrupted one. */
   interrupt(reason: Extract<GamePhase, { name: 'INTERRUPTED' }>['reason']): EngineResult<void> {
     if (this.lockedResult) return no('completed');
     if (this.currentPhase.name === 'INTERRUPTED') return no('interrupted');
+    const p = this.currentPhase;
+    if (p.name === 'PAUSED') this.pausedTotal += Math.max(0, this.clock.now() - p.pausedAt);
     this.currentPhase = { name: 'INTERRUPTED', reason };
     return ok(undefined);
   }
@@ -260,7 +332,7 @@ export class GameEngine {
   }
 
   private createQuestion(): Question {
-    const spec = getDifficulty(this.s.level);
+    const spec = this.policy.questionSpec(this.s.level);
     const forced = this.config.isDebug ? this.config.forcedContents?.[this.forcedIndex] : undefined;
     if (forced !== undefined) this.forcedIndex += 1;
     const content =
@@ -268,7 +340,7 @@ export class GameEngine {
         ? forced
         : generateNumberContent(spec.digits, this.random);
     const direction: Direction =
-      spec.direction === 'ltr' ? 'ltr' : this.random.next() < 0.5 ? 'ltr' : 'rtl';
+      spec.direction === 'random' ? (this.random.next() < 0.5 ? 'ltr' : 'rtl') : spec.direction;
     const yRatio = spec.height === 'center' ? 0.5 : this.random.next();
     const base = {
       id: `${this.sessionId}:q${this.questionIndex + 1}`,
@@ -302,13 +374,14 @@ export class GameEngine {
     submitted: string | null,
     now: MonotonicMs,
     actualTravelMs: number | null,
+    responseMs: number | null,
   ): AnswerResult {
     const s = this.s;
     const levelBefore = s.level;
     let pointsAwarded = 0;
     if (outcome === 'correct') {
       s.combo += 1; // 1
-      pointsAwarded = pointsFor(question.level, s.combo); // 2 (question's level)
+      pointsAwarded = this.policy.awardsPoints ? pointsFor(question.level, s.combo) : 0; // 2 (question's level)
       s.score += pointsAwarded; // 3
       s.correctCount += 1; // 4
       s.maxCombo = Math.max(s.maxCombo, s.combo); // 5
@@ -318,16 +391,20 @@ export class GameEngine {
         s.fastestSuccessfulBaseDurationMs = base;
         s.fastestSuccessfulActualTravelMs = actualTravelMs;
       }
-      s.level = levelForCorrectCount(this.config.startLevel, s.correctCount); // 8
+      s.level = this.policy.levelAfter(this.config.startLevel, s.level, s.correctCount); // 8
     } else {
       s.combo = 0;
       s.wrongCount += 1; // time-outs are wrong answers…
       if (outcome === 'timeout') s.timeoutCount += 1; // …and also counted separately
-      s.lives = Math.max(0, s.lives - 1);
+      if (this.policy.usesLives) s.lives = Math.max(0, s.lives - 1);
     }
     s.totalAnswered = s.correctCount + s.wrongCount;
     this.previousMode = question.answerMode;
-    const final = s.lives === 0;
+    const limit = this.policy.roundLimit;
+    const final = this.policy.usesLives
+      ? s.lives === 0
+      : limit !== null && s.totalAnswered >= limit;
+    if (final && !this.policy.usesLives) this.endedBy = 'limit';
     const answer: AnswerResult = {
       questionId: question.id,
       questionIndex: question.index,
@@ -342,6 +419,7 @@ export class GameEngine {
       livesAfter: s.lives,
       baseDurationMs: question.motion.baseDurationMs,
       actualTravelMs,
+      responseMs,
       answerMode: question.answerMode,
       settledAt: now,
       final,
@@ -355,7 +433,7 @@ export class GameEngine {
   private buildResult(now: MonotonicMs): GameResult {
     const s = this.s;
     const startedMono = this.startedMono ?? now;
-    const duration = Math.max(0, now - startedMono);
+    const duration = Math.max(0, now - startedMono - this.pausedTotal);
     const startedAt = this.startedWall ?? this.clock.wallNow();
     return Object.freeze({
       sessionId: this.sessionId,
@@ -377,7 +455,7 @@ export class GameEngine {
       actualTravelDurationMs: s.fastestSuccessfulActualTravelMs,
       gameDurationMs: duration,
       startedAt,
-      completedAt: startedAt + duration,
+      completedAt: startedAt + Math.max(0, now - startedMono),
     });
   }
 }

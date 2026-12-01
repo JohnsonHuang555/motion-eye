@@ -56,6 +56,7 @@ export const answer = (o: Partial<AnswerResult> = {}): AnswerResult => ({
   livesAfter: 3,
   baseDurationMs: 2400,
   actualTravelMs: 2700,
+  responseMs: 1200,
   answerMode: 'choice',
   settledAt: 1000,
   final: false,

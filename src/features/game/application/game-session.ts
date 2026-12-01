@@ -61,6 +61,13 @@ export class GameSession {
     this.playback = null;
   }
 
+  /** Practice pause: cancels every pending timer and the playback; the session stays usable. */
+  cancelPending(): void {
+    for (const c of [...this.cancels]) c();
+    this.cancels.clear();
+    this.cancelPlayback();
+  }
+
   get pendingTimers(): number {
     return this.cancels.size;
   }

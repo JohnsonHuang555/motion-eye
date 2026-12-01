@@ -4,6 +4,10 @@
  *
  * Lifecycle handled here: start · restart · user exit · interruption (visibility, stage resize,
  * orientation, route change, unmount, renderer error) · completion (save once) · presentation.
+ *
+ * Practice (Phase 2C): the same engine with the practice Mode Policy. Visibility / effective stage
+ * changes PAUSE a practice session instead of interrupting it (the Classic interruption policy is
+ * unchanged). A practice result is committed ONLY to the practice repository — never to `repository`.
  */
 import { applyInputKey, validateAnswer } from '../domain/answer-validator';
 import {
@@ -16,6 +20,8 @@ import {
   START_LIVES,
 } from '../domain/difficulty';
 import { planMotion } from '../domain/motion';
+import { validatePracticeConfig, type PracticeConfig } from '../domain/practice';
+import { buildPracticeSummary, type PracticeSummary } from '../domain/practice-summary';
 import type {
   AnswerResult,
   Clock,
@@ -24,6 +30,7 @@ import type {
   GameResult,
   GameStatistics,
   InterruptionReason,
+  PauseReason,
   PlaybackDiagnostics,
   Question,
   RecordRepository,
@@ -42,6 +49,13 @@ export interface StartOptions {
   readonly startLives?: number;
   readonly isDebug?: boolean;
   readonly forcedContents?: readonly string[];
+  /** Starts a PRACTICE session with this (validated) config. Never recorded as a Classic result. */
+  readonly practice?: PracticeConfig;
+}
+
+/** Where practice summaries go (separate storage; Classic records are never touched). */
+export interface PracticeSink {
+  save(summary: PracticeSummary): SaveOutcome;
 }
 
 export interface ControllerDeps {
@@ -51,6 +65,7 @@ export interface ControllerDeps {
   readonly getRenderer: () => Renderer | null;
   readonly createSessionId: () => SessionId;
   readonly createSeed: () => number;
+  readonly practiceRepository?: PracticeSink;
 }
 
 /** What the UI may know about the current question. The answer itself is never included. */
@@ -74,8 +89,18 @@ export interface MotionDiagnostics extends Partial<PlaybackDiagnostics> {
 export type SaveStatus =
   { readonly status: 'not-saved' } | { readonly status: 'pending' } | SaveOutcome;
 
+/** Practice-only view (null in Classic). */
+export interface PracticeView {
+  readonly config: PracticeConfig;
+  /** Set while PAUSED. */
+  readonly pauseReason: PauseReason | null;
+  /** Summary of the finished session (COMPLETED / GAME_OVER only). */
+  readonly summary: PracticeSummary | null;
+}
+
 export interface GameSnapshot {
   readonly sessionId: SessionId | null;
+  readonly mode: 'classic' | 'practice';
   readonly isDebug: boolean;
   readonly seed: number | null;
   readonly phase: GamePhaseName | 'NONE';
@@ -103,10 +128,12 @@ export interface GameSnapshot {
    * screen's score chart. Never contains an unsettled question, so it reveals nothing in play.
    */
   readonly answerLog: readonly AnswerResult[] | null;
+  readonly practice: PracticeView | null;
 }
 
 export const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze<GameSnapshot>({
   sessionId: null,
+  mode: 'classic',
   isDebug: false,
   seed: null,
   phase: 'NONE',
@@ -124,6 +151,7 @@ export const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze<GameSnapshot>({
   interruption: null,
   motion: null,
   answerLog: null,
+  practice: null,
 });
 
 type Listener = (snapshot: GameSnapshot) => void;
@@ -134,6 +162,14 @@ const ACTIVE_PHASES: ReadonlySet<GamePhaseName> = new Set([
   'PLAYING',
   'ANSWERING',
   'FEEDBACK',
+  'PAUSED',
+]);
+
+/** Practice: these Classic interruption reasons pause instead. */
+const PAUSING_REASONS: ReadonlySet<InterruptionReason> = new Set([
+  'visibility-hidden',
+  'stage-resized',
+  'orientation-change',
 ]);
 
 export class GameController {
@@ -151,6 +187,7 @@ export class GameController {
   /** Size the current session started with; every later observation is compared with it. */
   private stageBaseline: StageObservation | null = null;
   private sessionsStarted = 0;
+  private practiceSummary: PracticeSummary | null = null;
 
   constructor(deps: ControllerDeps) {
     this.deps = deps;
@@ -183,21 +220,32 @@ export class GameController {
   /** Creates a brand-new session (any previous one is abandoned and cleaned up first). */
   start(options: StartOptions = {}): SessionId {
     this.abandonCurrent('user-exit');
-    const config: GameConfig = {
-      mode: 'classic',
-      contentType: 'number',
-      seed: options.seed ?? this.deps.createSeed(),
-      startLevel: options.startLevel ?? START_LEVEL,
-      startLives: options.startLives ?? START_LIVES,
-      isDebug: options.isDebug ?? false,
-      ...(options.forcedContents ? { forcedContents: options.forcedContents } : {}),
-    };
+    const config: GameConfig = options.practice
+      ? {
+          mode: 'practice',
+          contentType: 'number',
+          seed: options.seed ?? this.deps.createSeed(),
+          startLevel: START_LEVEL,
+          startLives: START_LIVES,
+          isDebug: false,
+          practice: validatePracticeConfig(options.practice),
+        }
+      : {
+          mode: 'classic',
+          contentType: 'number',
+          seed: options.seed ?? this.deps.createSeed(),
+          startLevel: options.startLevel ?? START_LEVEL,
+          startLives: options.startLives ?? START_LIVES,
+          isDebug: options.isDebug ?? false,
+          ...(options.forcedContents ? { forcedContents: options.forcedContents } : {}),
+        };
     const session = new GameSession(this.deps.createSessionId(), config, this.deps.clock);
     this.session = session;
     this.sessionsStarted += 1;
     this.input = '';
     this.save = { status: 'not-saved' };
     this.motion = null;
+    this.practiceSummary = null;
     // Baseline = what the player currently sees. If no stage has reported yet (it mounts after the
     // session), the first observation becomes the baseline. Never wait for another ResizeObserver call.
     this.stageBaseline = this.latestStage;
@@ -237,9 +285,51 @@ export class GameController {
     if (r.ok) this.onSettled(session, r.value);
   }
 
-  /** Player leaves the run. */
+  /** Player leaves the run. (Practice: use `finishPractice` to end with a result.) */
   exit(): void {
     this.interrupt('user-exit');
+  }
+
+  // —— Practice ———————————————————————————————————————————————————————————
+
+  private get isPractice(): boolean {
+    return this.session?.engine.config.mode === 'practice';
+  }
+
+  /**
+   * Practice only: pause. Cancels the playback and every pending timer, clears the target (nothing of
+   * the unsettled question stays visible) and voids that question in the engine.
+   */
+  pause(reason: PauseReason = 'user'): void {
+    const session = this.session;
+    if (!session || !this.isPractice) return;
+    if (session.engine.phase.name === 'PAUSED') return;
+    if (!session.engine.pause(reason).ok) return;
+    session.cancelPending();
+    this.deps.getRenderer()?.clear();
+    this.input = '';
+    this.noticeShowing = false;
+    this.publish();
+  }
+
+  /** Practice only: PAUSED → a fresh 3·2·1 countdown → a NEW question. */
+  resume(): void {
+    const session = this.session;
+    if (!session || !this.isPractice) return;
+    if (!session.engine.resume().ok) return;
+    // The stage may have changed while paused (that is why we paused): accept the current size.
+    this.stageBaseline = this.latestStage;
+    this.publish();
+    this.scheduleCountdown(session);
+  }
+
+  /** Practice only: end the session now and show the result (an unsettled question is voided). */
+  finishPractice(): void {
+    const session = this.session;
+    if (!session || !this.isPractice) return;
+    session.cancelPending();
+    if (!session.engine.finish().ok) return;
+    this.present(session);
   }
 
   /**
@@ -250,6 +340,10 @@ export class GameController {
     const session = this.session;
     if (!session) return;
     const engine = session.engine;
+    if (this.isPractice && PAUSING_REASONS.has(reason) && !engine.isCompleted) {
+      this.pause(reason as PauseReason);
+      return;
+    }
     if (engine.isCompleted) {
       this.present(session);
       return;
@@ -413,6 +507,7 @@ export class GameController {
 
   /** Fires at the deadline; if a timer fires early, the engine refuses and we re-arm for the remainder. */
   private scheduleDeadline(session: GameSession, questionId: string, deadline: number): void {
+    if (!Number.isFinite(deadline)) return; // practice without a timer: no deadline, no timer
     const remaining = Math.max(0, deadline - this.deps.clock.now());
     session.schedule(remaining, () => {
       const r = session.engine.timeout(questionId);
@@ -440,6 +535,23 @@ export class GameController {
     const result = session.engine.result;
     if (!result) return;
     session.committed = true;
+    if (result.mode === 'practice') {
+      // Practice never reaches the Classic repository.
+      const config = session.engine.config.practice;
+      if (!config) return;
+      this.practiceSummary = buildPracticeSummary({
+        result,
+        answers: session.engine.answerLog,
+        config,
+        pausedMs: session.engine.pausedMs,
+        endedBy: session.engine.completedBy ?? 'player',
+      });
+      this.save =
+        this.practiceSummary.rounds === 0 || !this.deps.practiceRepository
+          ? { status: 'not-saved' }
+          : this.deps.practiceRepository.save(this.practiceSummary);
+      return;
+    }
     this.save = result.isDebug ? { status: 'skipped-debug' } : this.deps.repository.save(result);
   }
 
@@ -479,8 +591,10 @@ export class GameController {
     const p = engine.phase;
     const q = 'question' in p ? p.question : null;
     const answering = p.name === 'ANSWERING' ? p : null;
+    const practiceConfig = engine.config.practice ?? null;
     return Object.freeze({
       sessionId: session.id,
+      mode: engine.config.mode,
       isDebug: engine.config.isDebug,
       seed: engine.config.seed,
       phase: p.name,
@@ -508,6 +622,15 @@ export class GameController {
       interruption: p.name === 'INTERRUPTED' ? p.reason : null,
       motion: this.motion,
       answerLog: p.name === 'COMPLETED' || p.name === 'GAME_OVER' ? engine.answerLog : null,
+      practice:
+        engine.config.mode === 'practice' && practiceConfig
+          ? {
+              config: practiceConfig,
+              pauseReason: p.name === 'PAUSED' ? p.reason : null,
+              summary:
+                p.name === 'COMPLETED' || p.name === 'GAME_OVER' ? this.practiceSummary : null,
+            }
+          : null,
     });
   }
 }
