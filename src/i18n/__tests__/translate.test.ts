@@ -38,7 +38,10 @@ describe('i18n', () => {
 
   it('answers are never number-formatted (leading zeros and length stay intact)', () => {
     const { t } = getTranslator('en');
-    expect(t('answer.optionAria', { n: 1, value: '0 0 4 2 8 1 0 0' })).toContain('0 0 4 2 8 1 0 0');
+    // TD-07: the name starts with the visible digits, then spells them, then the option number.
+    expect(t('answer.optionAria', { n: 1, value: '00428100', spelled: '0 0 4 2 8 1 0 0' })).toBe(
+      '00428100, 0 0 4 2 8 1 0 0, option 1',
+    );
     expect(
       t('share.text', { score: '1,250', level: 'Lv.4', combo: '5', accuracy: '70%', url: 'x' }),
     ).not.toContain('{');

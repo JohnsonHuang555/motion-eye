@@ -5,6 +5,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { APP_VERSION } from '@/config/app';
+import { subscribeDataChanged } from '@/features/data/local-data';
 import { RULESET_VERSION } from '@/features/game/domain/types';
 import {
   createLocalStorageRepository,
@@ -39,13 +40,8 @@ export function readRecordsSummary(): RecordsSummary {
   };
 }
 
-const subscribe = (onChange: () => void) => {
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === null || e.key === STORAGE_KEY) onChange();
-  };
-  window.addEventListener('storage', onStorage);
-  return () => window.removeEventListener('storage', onStorage);
-};
+/** Other tabs (storage event) and this tab (data-changed after a clear) — Phase 2C. */
+const subscribe = (onChange: () => void) => subscribeDataChanged(onChange);
 
 let cachedRaw: string | null | undefined;
 let cachedSummary: RecordsSummary | null = null;

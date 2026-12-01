@@ -1,4 +1,5 @@
 'use client';
+import { optionAccessibleName, OptionKeyHint } from './option-label';
 /**
  * Four options, 2×2 (Lv.1–6). One tap/click submits immediately; the engine settles each question
  * once, and buttons are disabled after settlement. Keyboard: 1–4 (hint hidden on touch devices).
@@ -43,7 +44,7 @@ export function AnswerOptions() {
               data-option={o}
               disabled={!answering}
               onClick={() => commands.submitChoice(o)}
-              aria-label={t('answer.optionAria', { n: i + 1, value: o.split('').join(' ') })}
+              aria-label={optionAccessibleName(t, o, i)}
               className={cn(
                 'border-border-2 bg-surface text-text relative flex min-h-14 items-center justify-center rounded-[14px] border font-mono text-[clamp(28px,3.2vw,40px)] leading-none font-bold tracking-[.06em] tabular-nums',
                 '[touch-action:manipulation] transition-[background,border-color,transform] duration-(--dur-fast) [-webkit-tap-highlight-color:transparent]',
@@ -54,9 +55,7 @@ export function AnswerOptions() {
                 isWrongPick && 'border-danger bg-danger-soft',
               )}
             >
-              <kbd className="can-hover:inline-grid land-short:hidden absolute top-1/2 left-3.5 hidden h-[26px] min-w-[26px] -translate-y-1/2 text-[13px]">
-                {i + 1}
-              </kbd>
+              <OptionKeyHint index={i} className="land-short:hidden" />
               <span>{o}</span>
               {(isExpected || isWrongPick) && (
                 <span className="absolute top-1/2 right-3.5 grid size-7 -translate-y-1/2 place-items-center">

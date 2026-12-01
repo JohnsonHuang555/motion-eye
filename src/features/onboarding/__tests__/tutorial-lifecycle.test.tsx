@@ -113,7 +113,7 @@ describe('tutorial lifecycle', () => {
     expect(step()).toBe('moving');
     await endPlayback(last());
     expect(step()).toBe('answer');
-    fireEvent.click(screen.getAllByRole('button', { name: /^選項 1/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /選項 1$/ })[0]!);
     expect(step()).toBe('feedback');
     fireEvent.click(screen.getByTestId('tutorial-next'));
     fireEvent.click(screen.getByTestId('tutorial-next'));
@@ -141,7 +141,7 @@ describe('tutorial lifecycle', () => {
     await start();
     await passFixation();
     await endPlayback(last());
-    fireEvent.click(screen.getAllByRole('button', { name: /^選項 2/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /選項 2$/ })[0]!);
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByTestId('tutorial-next'));
     fireEvent.click(screen.getByTestId('tutorial-again'));
     await flush();
@@ -266,7 +266,7 @@ describe('tutorial lifecycle', () => {
     await start();
     await passFixation();
     await endPlayback(last());
-    fireEvent.click(screen.getAllByRole('button', { name: /^選項 1/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /選項 1$/ })[0]!);
     for (let i = 0; i < 3; i++) fireEvent.click(screen.getByTestId('tutorial-next'));
     fireEvent.click(screen.getByTestId('tutorial-finish'));
     expect(Object.keys(localStorage)).toEqual(['motion-eye:tutorial']);

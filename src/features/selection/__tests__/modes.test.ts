@@ -2,11 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { CHALLENGE_MODES, CONTENT_TYPES, launchHref } from '../modes';
 
 describe('mode catalogue', () => {
-  it('only Number Rush + Classic can be launched, and it goes to /play', () => {
+  it('Number Rush + Classic → /play and Number Rush + Practice → /practice (Phase 2C); nothing else', () => {
     for (const c of CONTENT_TYPES)
       for (const m of CHALLENGE_MODES)
         expect(launchHref(c.id, m.id)).toBe(
-          c.id === 'number' && m.id === 'classic' ? '/play' : null,
+          c.id !== 'number'
+            ? null
+            : m.id === 'classic'
+              ? '/play'
+              : m.id === 'practice'
+                ? '/practice'
+                : null,
         );
   });
   it('lists every prototype content type and challenge mode', () => {

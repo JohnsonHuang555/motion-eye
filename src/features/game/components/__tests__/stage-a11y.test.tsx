@@ -129,7 +129,7 @@ describe('tutorial inside the stage', () => {
     await act(async () => {
       vi.advanceTimersByTime(10);
     });
-    fireEvent.click(screen.getAllByRole('button', { name: /^選項 1/ })[0]!);
+    fireEvent.click(screen.getAllByRole('button', { name: /選項 1$/ })[0]!);
     expect(screen.getByRole('status')).toHaveTextContent(/正確|錯誤/);
     expect(screen.getByRole('button', { name: '下一步' })).toBeInTheDocument();
     vi.useRealTimers();

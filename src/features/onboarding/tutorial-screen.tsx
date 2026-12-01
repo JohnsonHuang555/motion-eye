@@ -30,6 +30,7 @@ import {
 import { createRandom } from '@/features/game/domain/random';
 import type { Playback, Renderer } from '@/features/game/domain/types';
 import { scaleLayerToFrame, StageFrame } from '@/features/game/components/stage-frame';
+import { optionAccessibleName, OptionKeyHint } from '@/features/game/components/option-label';
 import { mayHandleShortcut } from '@/features/game/hooks/keyboard-policy';
 import { useI18n } from '@/i18n/i18n-provider';
 import { randomUint32 } from '@/lib/ids';
@@ -354,7 +355,7 @@ export function TutorialScreen({
                     data-option={o}
                     disabled={fb}
                     onClick={() => choose(o)}
-                    aria-label={t('answer.optionAria', { n: i + 1, value: o.split('').join(' ') })}
+                    aria-label={optionAccessibleName(t, o, i)}
                     className={cn(
                       'border-border-2 bg-surface text-text can-hover:enabled:hover:bg-surface-2 relative flex min-h-14 items-center justify-center rounded-[14px] border font-mono text-[clamp(28px,3.2vw,40px)] leading-none font-bold tracking-[.06em]',
                       fb && !isAnswer && !isWrong && 'opacity-40',
@@ -362,9 +363,7 @@ export function TutorialScreen({
                       isWrong && 'border-danger bg-danger-soft',
                     )}
                   >
-                    <kbd className="can-hover:inline-grid absolute top-1/2 left-3.5 hidden -translate-y-1/2">
-                      {i + 1}
-                    </kbd>
+                    <OptionKeyHint index={i} />
                     {o}
                   </button>
                 );
