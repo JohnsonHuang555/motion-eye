@@ -3,6 +3,12 @@
 > **Status: specification only (Phase 2C).** Nothing in this document is implemented as an
 > anti-cheat engine. It defines the threat model, the trust boundaries and the future server-authority
 > design so that later phases (5 Cloud, 6 Ranked) start from explicit decisions.
+>
+> **Decision status labels (Phase 2C Review P3-01).** Only the principles in §0 and the trust
+> boundaries in §2 are **Confirmed**. Everything about future Daily Challenge and Ranked _product
+> rules_ is a **Proposed / Candidate Policy (TBD, requires product validation)** — see §3.5. No
+> mitigation in this document removes all residual risk; server authority _reduces_ the risk of forged
+> results but cannot guarantee a server implementation without vulnerabilities.
 
 ## 0. Principles
 
@@ -24,36 +30,36 @@
 Impact / likelihood: L = low, M = medium, H = high (for a future _ranked_ or _leaderboard_ context —
 Classic Offline has no competitive impact today).
 
-| #   | Threat                     | Attack surface                                            | Impact                    | Likelihood                       | Mitigation (planned)                                                                                                                         | Residual risk                                    | Phase             |
-| --- | -------------------------- | --------------------------------------------------------- | ------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ----------------- |
-| 1   | OS screenshot              | Player captures the moving target                         | H                         | M                                | Short exposure (base time ≥ 480 ms), one pass, no replay; answer window opens only after exit; competitive answer-window experiment (§5)     | Cannot be prevented                              | 6                 |
-| 2   | Screen recording           | Recorder replays the target frame by frame                | H                         | M                                | Same as 1; server-side timing (answer latency vs. travel) as a signal                                                                        | Cannot be prevented                              | 6                 |
-| 3   | External camera            | Phone films the screen                                    | H                         | L–M                              | Same as 1; behaviour signals only                                                                                                            | Cannot be prevented or detected                  | 6                 |
-| 4   | DOM inspection             | Target text is in the DOM while it moves                  | H                         | H                                | Server sends one question at a time (§3); content never present before playback; cleared after; optional server-rendered target image (§3.4) | Text / pixels visible during motion by design    | 5–6               |
-| 5   | JS memory inspection       | Reading the question / answer / seed from memory          | H                         | M                                | No answer or future question on the client in ranked; validation on the server                                                               | Current question is necessarily on the client    | 5–6               |
-| 6   | Client code modification   | Patched bundle slows motion, auto-answers, alters scoring | H                         | M                                | Server computes score, deadlines and validation; client values are display only                                                              | Display can be faked locally; it never counts    | 5–6               |
-| 7   | Timer manipulation         | Changing `performance.now`, throttling rAF, slow-motion   | H                         | M                                | Server deadlines with a latency policy; server measures dispatch → answer time                                                               | Small skew within the latency allowance          | 5–6               |
-| 8   | LocalStorage modification  | Editing records / bests                                   | M (local) / none (server) | H                                | Local data is labelled unverified; never imported into leaderboards; structural validation only                                              | Players can edit their own local view            | 2C (labelling), 5 |
-| 9   | OCR                        | Software reads the target from screen captures            | H                         | M                                | Same as 1–4; behaviour signals (latency distribution vs. difficulty)                                                                         | Cannot be prevented                              | 6                 |
-| 10  | AI bot                     | Vision model reads and answers automatically              | H                         | M                                | Behaviour signals; rate limits; optional human challenge before ranked queue (to be evaluated)                                               | Hard to distinguish strong humans from bots      | 6                 |
-| 11  | Automated input            | Scripts submit answers / inputs                           | H                         | M                                | Server validation, rate limits, input-interval signals                                                                                       | Scripted correct answers look like fast humans   | 6                 |
-| 12  | API request forgery        | Crafted requests claim results                            | H                         | H (if the API trusts the client) | Server-generated session & questions, signed per-question tokens, server-side scoring                                                        | None if the server never trusts client scores    | 5                 |
-| 13  | Replay attack              | Re-sending an earlier valid answer / session              | H                         | M                                | Idempotency keys, single-use question tokens, ordering checks, session expiry                                                                | —                                                | 5                 |
-| 14  | Seed prediction            | Deriving future questions from a seed                     | H                         | M                                | Ranked: no seed and no future question on the client; server RNG                                                                             | —                                                | 5–6               |
-| 15  | Multiple accounts          | Many attempts, keep the best                              | M                         | H                                | Attempt limits per period, account age / verification for ranked, daily one-attempt rule                                                     | Determined users can still create accounts       | 5–6               |
-| 16  | Ranked session abandonment | Quit when a run goes badly                                | M                         | H                                | Server-side abandonment policy: an abandoned ranked session counts as completed with its state at abandonment                                | Network-loss false positives need an appeal path | 6                 |
+| #   | Threat                     | Attack surface                                            | Impact                    | Likelihood                       | Mitigation (planned)                                                                                                                         | Residual risk                                                                     | Phase             |
+| --- | -------------------------- | --------------------------------------------------------- | ------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------- |
+| 1   | OS screenshot              | Player captures the moving target                         | H                         | M                                | Short exposure (base time ≥ 480 ms), one pass, no replay; answer window opens only after exit; competitive answer-window experiment (§5)     | Cannot be prevented                                                               | 6                 |
+| 2   | Screen recording           | Recorder replays the target frame by frame                | H                         | M                                | Same as 1; server-side timing (answer latency vs. travel) as a signal                                                                        | Cannot be prevented                                                               | 6                 |
+| 3   | External camera            | Phone films the screen                                    | H                         | L–M                              | Same as 1; behaviour signals only                                                                                                            | Cannot be prevented or detected                                                   | 6                 |
+| 4   | DOM inspection             | Target text is in the DOM while it moves                  | H                         | H                                | Server sends one question at a time (§3); content never present before playback; cleared after; optional server-rendered target image (§3.4) | Text / pixels visible during motion by design                                     | 5–6               |
+| 5   | JS memory inspection       | Reading the question / answer / seed from memory          | H                         | M                                | No answer or future question on the client in ranked; validation on the server                                                               | Current question is necessarily on the client                                     | 5–6               |
+| 6   | Client code modification   | Patched bundle slows motion, auto-answers, alters scoring | H                         | M                                | Server computes score, deadlines and validation; client values are display only                                                              | Display can be faked locally; it never counts                                     | 5–6               |
+| 7   | Timer manipulation         | Changing `performance.now`, throttling rAF, slow-motion   | H                         | M                                | Server deadlines with a latency policy; server measures dispatch → answer time                                                               | Small skew within the latency allowance                                           | 5–6               |
+| 8   | LocalStorage modification  | Editing records / bests                                   | M (local) / none (server) | H                                | Local data is labelled unverified; never imported into leaderboards; structural validation only                                              | Players can edit their own local view                                             | 2C (labelling), 5 |
+| 9   | OCR                        | Software reads the target from screen captures            | H                         | M                                | Same as 1–4; behaviour signals (latency distribution vs. difficulty)                                                                         | Cannot be prevented                                                               | 6                 |
+| 10  | AI bot                     | Vision model reads and answers automatically              | H                         | M                                | Behaviour signals; rate limits; optional human challenge before ranked queue (to be evaluated)                                               | Hard to distinguish strong humans from bots                                       | 6                 |
+| 11  | Automated input            | Scripts submit answers / inputs                           | H                         | M                                | Server validation, rate limits, input-interval signals                                                                                       | Scripted correct answers look like fast humans                                    | 6                 |
+| 12  | API request forgery        | Crafted requests claim results                            | H                         | H (if the API trusts the client) | Server-generated session & questions, signed per-question tokens, server-side scoring                                                        | Reduced, not zero: server auth / validation / token-handling bugs remain possible | 5                 |
+| 13  | Replay attack              | Re-sending an earlier valid answer / session              | H                         | M                                | Idempotency keys, single-use question tokens, ordering checks, session expiry                                                                | Implementation errors in token, ordering or expiry checks                         | 5                 |
+| 14  | Seed prediction            | Deriving future questions from a seed                     | H                         | M                                | Ranked: no seed and no future question on the client; server RNG                                                                             | Weak or leaked server RNG / keys                                                  | 5–6               |
+| 15  | Multiple accounts          | Many attempts, keep the best                              | M                         | H                                | Attempt limits and account requirements — **Candidate Policy, TBD** (§3.5); e.g. a limited number of counted attempts per period             | Determined users can still create accounts                                        | 5–6               |
+| 16  | Ranked session abandonment | Quit when a run goes badly                                | M                         | H                                | Server-side abandonment policy — **Proposed, TBD** (§3.5); e.g. an abandoned session could count with its state at abandonment               | Network-loss false positives need an appeal path                                  | 6                 |
 
 ## 2. Trust boundaries
 
-| Context                     | Where rules run                                                  | Data                                     | Competitive eligibility                                           |
-| --------------------------- | ---------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
-| **Classic Offline** (today) | Client engine                                                    | LocalStorage, **unverified client data** | None — personal records only; never imported into any leaderboard |
-| **Practice**                | Client engine (practice policy)                                  | Separate practice storage                | **Never** eligible                                                |
-| **Tutorial**                | Client, isolated                                                 | Tutorial progress only                   | **Never** eligible                                                |
-| **Debug / test harness**    | Client, debug sessions                                           | Never stored                             | **Never** eligible                                                |
-| Future **Classic Online**   | Server authority (§3)                                            | Server                                   | Eligible for leaderboards if the session is verified              |
-| Future **Daily Challenge**  | Server authority; same question set per day; one counted attempt | Server                                   | Eligible if verified                                              |
-| Future **Ranked**           | Server authority; placement & RP on the server                   | Server                                   | Eligible if verified and not flagged                              |
+| Context                     | Where rules run                                                    | Data                                     | Competitive eligibility                                           |
+| --------------------------- | ------------------------------------------------------------------ | ---------------------------------------- | ----------------------------------------------------------------- |
+| **Classic Offline** (today) | Client engine                                                      | LocalStorage, **unverified client data** | None — personal records only; never imported into any leaderboard |
+| **Practice**                | Client engine (practice policy)                                    | Separate practice storage                | **Never** eligible                                                |
+| **Tutorial**                | Client, isolated                                                   | Tutorial progress only                   | **Never** eligible                                                |
+| **Debug / test harness**    | Client, debug sessions                                             | Never stored                             | **Never** eligible                                                |
+| Future **Classic Online**   | Server authority (§3)                                              | Server                                   | Eligible for leaderboards if the session is verified              |
+| Future **Daily Challenge**  | Server authority; question set and counted attempts **TBD** (§3.5) | Server                                   | Eligible only if verified (rules TBD)                             |
+| Future **Ranked**           | Server authority; RP / placement / eligibility **TBD** (§3.5)      | Server                                   | Eligible only if verified and not flagged (rules TBD)             |
 
 Rules:
 
@@ -82,13 +88,14 @@ Rules:
   order or duplicate submissions are rejected (idempotency key per question).
 - **Deadline policy**: the server records dispatch time and the client reports playback end; the
   answer deadline is enforced server-side as `dispatch + travel + answer window + latency allowance`.
-- **Network latency policy**: a bounded allowance measured per session (e.g. from a pre-run round
-  trip sample); latency above a threshold marks the session as not eligible rather than penalising the
-  player silently.
+- **Network latency policy** (_Proposed, TBD_): a bounded allowance measured per session (e.g. from a
+  pre-run round trip sample); latency above a threshold could mark the session as not eligible rather
+  than penalising the player silently.
 - **Replay protection & rate limiting**: single-use tokens, per-account and per-IP request limits,
   session expiry (e.g. 30 min).
-- **Abandonment**: a competitive session not completed before expiry is closed by the server with its
-  current state (counts as played).
+- **Abandonment** (_Proposed, TBD_ — §3.5): a competitive session not completed before expiry is
+  closed by the server; whether and how it counts (current state, penalty, disconnect exception) is a
+  product decision that is not made yet.
 - **Verified result**: produced only by the server after the last settlement; it records ruleset,
   session id, timings and an eligibility flag. **Leaderboard eligibility** is a separate decision
   (verified + not flagged + within attempt limits).
@@ -104,6 +111,36 @@ The server could render each target to an image (or short sprite) so the DOM nev
 digits as text. Costs: server CPU / CDN per question, latency before every round, font consistency,
 accessibility impact. Benefit: removes the trivial DOM read; **does not** stop screenshots, recording,
 cameras or OCR. Decision deferred to Phase 6 after measuring the real cheating rate. Not implemented.
+
+### 3.5 Undecided competitive policies (Proposed / Candidate — TBD)
+
+These are **not specifications**. They need product design and validation with real players before
+Phase 5 / 6. Nothing here may be implemented or communicated as a rule.
+
+| Area            | Open question                                                    | Status                                  |
+| --------------- | ---------------------------------------------------------------- | --------------------------------------- |
+| Daily Challenge | How many counted attempts per day (one? several?)                | TBD — Requires Product Validation       |
+| Daily Challenge | Can it be replayed (uncounted) after the counted attempt?        | TBD                                     |
+| Daily Challenge | Keep the first result or the best one?                           | TBD                                     |
+| Daily Challenge | Identical questions for everyone, or equivalent-difficulty sets? | Candidate Policy — needs fairness study |
+| Daily Challenge | How to limit answer sharing and memorised question sets          | Proposed mitigations only (TBD)         |
+| Ranked          | RP algorithm                                                     | TBD                                     |
+| Ranked          | Abandonment penalty                                              | Proposed (TBD)                          |
+| Ranked          | Network disconnect policy                                        | TBD                                     |
+| Ranked          | Reconnect policy                                                 | TBD                                     |
+| Ranked          | Placement matches                                                | TBD                                     |
+| Ranked          | Suspicious result review process                                 | Proposed (TBD) — must include appeals   |
+| Ranked          | Match / queue eligibility (account age, verification, latency)   | Candidate Policy (TBD)                  |
+| Ranked          | Competitive answer window (§5)                                   | Experiment only — Requires Validation   |
+
+**Confirmed principles** (independent of the open questions above):
+
+- Server authority for every competitive result; the client's results are never trusted.
+- Practice, Tutorial and Debug are never eligible for any ranking.
+- LocalStorage history is never imported into an official leaderboard.
+- Screenshots, recordings and external cameras cannot be fully prevented by a web page.
+- Behaviour analysis produces risk signals only; a suspicious signal is not proof of cheating.
+- No invasive monitoring (webcam, screen content, raw keystroke streams, invasive fingerprints).
 
 ## 4. Behaviour analysis (future)
 
@@ -148,3 +185,6 @@ competitive windows are decided only after real player testing.
   labelled `local-unverified` in exports, no import, no client claims of verified results.
 - Not implemented (by design): server authority, tokens, behaviour analysis, OCR / screenshot / webcam
   detection, server-rendered targets, anti-cheat engine.
+- Phase 2C Review (P3-01): undecided Daily Challenge / Ranked rules re-labelled as Proposed / TBD
+  (§3.5); "no residual risk" statements removed (threats 12–14). Specification only — no new
+  anti-cheat feature.
