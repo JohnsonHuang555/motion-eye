@@ -6,6 +6,7 @@
  * move the stage.
  */
 import { useI18n } from '@/i18n/i18n-provider';
+import { COMPACT_FROM_NARROW } from '@/i18n/translate';
 import { cn } from '@/ui/cn';
 import { IconButton } from '@/ui/icon-button';
 import { Icon, LifeGlyph } from '@/ui/icons';
@@ -18,7 +19,7 @@ export function GameHud({ onExit }: { onExit: () => void }) {
   return (
     <header
       aria-label={t('hud.label')}
-      className="phone:h-11 phone:grid-cols-[auto_minmax(0,1fr)_auto] phone:gap-2 land-short:h-11 grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-4 md:max-lg:grid-cols-[auto_1fr_auto]"
+      className="phone:h-11 phone:grid-cols-[auto_minmax(0,1fr)_auto] phone:gap-1.5 land-short:h-11 land-short:grid-cols-[auto_minmax(0,1fr)_auto] land-short:gap-3 grid h-14 grid-cols-[1fr_auto_1fr] items-center gap-4 md:max-lg:grid-cols-[auto_1fr_auto]"
     >
       <div className="phone:gap-2 flex items-center gap-[18px]">
         <IconButton icon="exit" label={t('hud.exit')} onClick={onExit} data-testid="exit" />
@@ -29,7 +30,7 @@ export function GameHud({ onExit }: { onExit: () => void }) {
           </span>
         </div>
       </div>
-      <div className="phone:gap-2 flex items-center justify-center gap-[18px]">
+      <div className="phone:gap-1.5 land-short:gap-3 flex min-w-0 items-center justify-center gap-[18px]">
         <LifeIndicator />
         <Sep />
         <LevelIndicator />
@@ -78,7 +79,7 @@ export function LifeIndicator() {
         );
       })}
       {last && (
-        <span className="text-danger phone:sr-only ml-1 text-xs font-bold whitespace-nowrap">
+        <span className="text-danger phone:sr-only land-short:sr-only ml-1 text-xs font-bold whitespace-nowrap">
           {t('hud.lastLife')}
         </span>
       )}
@@ -125,7 +126,7 @@ export function ComboIndicator() {
       </b>
       <span
         className={cn(
-          'phone:hidden rounded-[6px] px-1.5 py-1 font-mono text-[13px] leading-none font-bold',
+          'phone:hidden land-short:hidden rounded-[6px] px-1.5 py-1 font-mono text-[13px] leading-none font-bold',
           on ? 'bg-warning-soft text-warning' : 'bg-surface-3 text-text-2',
         )}
       >
@@ -136,7 +137,7 @@ export function ComboIndicator() {
 }
 
 export function PersonalBestIndicator() {
-  const { t, num } = useI18n();
+  const { t, num, compact } = useI18n();
   const previous = usePresentation((s) => s.previousBest);
   const score = useGameSnapshot((s) => s.stats?.score ?? 0);
   const beaten = previous !== null && score > previous;
@@ -152,14 +153,20 @@ export function PersonalBestIndicator() {
           beaten ? 'text-warning' : 'text-text-2',
         )}
       >
-        {previous === null && score === 0 ? '—' : num(Math.max(previous ?? 0, score))}
+        {previous === null && score === 0 ? (
+          '—'
+        ) : (
+          <span aria-label={num(Math.max(previous ?? 0, score))}>
+            {compact(Math.max(previous ?? 0, score))}
+          </span>
+        )}
       </b>
     </span>
   );
 }
 
 export function ScoreDisplay() {
-  const { t, num } = useI18n();
+  const { t, num, compact } = useI18n();
   const score = useGameSnapshot((s) => s.stats?.score ?? 0);
   return (
     <span className="flex flex-col leading-none">
@@ -170,9 +177,16 @@ export function ScoreDisplay() {
         key={score}
         data-testid="score"
         aria-label={t('hud.scoreAria', { score: num(score) })}
-        className="animate-bump phone:text-[22px] land-short:text-[22px] font-mono text-[30px] leading-none font-extrabold tabular-nums"
+        className="animate-bump phone:text-[22px] land-short:text-[22px] font-mono text-[30px] leading-none font-extrabold whitespace-nowrap tabular-nums"
       >
-        {num(score)}
+        {/* Full number normally; compact for very large values (earlier on narrow HUDs). The
+            full value is in aria-label above; the result screen always shows it in full. */}
+        <span aria-hidden="true" className="phone:hidden land-short:hidden">
+          {compact(score)}
+        </span>
+        <span aria-hidden="true" className="phone:inline land-short:inline hidden">
+          {compact(score, COMPACT_FROM_NARROW)}
+        </span>
       </span>
     </span>
   );

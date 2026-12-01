@@ -15,13 +15,13 @@ export function StatCard({
   testId?: string | undefined;
 }) {
   return (
-    <div className="bg-surface border-border flex flex-col gap-1.5 rounded-md border px-5 py-[18px]">
+    <div className="bg-surface border-border flex min-w-0 flex-col gap-1.5 rounded-md border px-5 py-[18px] max-sm:px-4">
       <dt className="text-text-2 flex items-center gap-1.5 text-[13.5px] font-semibold">
         {icon && <Icon name={icon} className="size-4" />}
         {label}
       </dt>
       <dd
-        className="m-0 font-mono text-[28px] leading-[1.1] font-bold whitespace-nowrap tabular-nums"
+        className="m-0 font-mono text-[clamp(20px,6.2vw,28px)] leading-[1.1] font-bold whitespace-nowrap tabular-nums"
         data-testid={testId}
       >
         {value}

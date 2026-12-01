@@ -84,7 +84,7 @@ function useRunPresentation(handle: GameSessionHandle, presentation: Presentatio
   }, [handle.store, presentation]);
 }
 
-function GameLayout({
+export function GameLayout({
   exitOpen,
   setExitOpen,
 }: {

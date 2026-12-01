@@ -82,7 +82,7 @@ export function GameResult() {
         {t('result.title')}
       </h1>
       <div className="grid items-stretch gap-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
-        <div className="flex flex-col gap-2.5 py-2">
+        <div className="@container flex flex-col gap-2.5 py-2">
           <div className="flex flex-wrap gap-2">
             <Badge tone="primary">Number Rush · {t('hud.modeClassic')}</Badge>
             <Badge>{t('result.outOfLives')}</Badge>
@@ -130,7 +130,7 @@ export function GameResult() {
         </section>
       </div>
 
-      <dl className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <dl className="mt-5 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-4 max-sm:gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
         <StatCard
           icon="target"
           label={t('result.accuracy')}
@@ -240,7 +240,12 @@ function CountUp({ value }: { value: number }) {
       ref={ref}
       data-testid="final-score"
       aria-label={t('result.finalScoreAria', { score: num(value) })}
-      className="font-mono text-[clamp(64px,9vw,112px)] leading-[.95] font-black tracking-[-.03em] tabular-nums"
+      className="font-mono leading-[.95] font-black tracking-[-.03em] whitespace-nowrap tabular-nums"
+      // Full score always (no compact form here): the size shrinks only when a long score would
+      // not fit the column (≈0.6em per monospace glyph incl. tracking) — P2-02.
+      style={{
+        fontSize: `min(clamp(64px, 9vw, 112px), calc(100cqi / ${(num(value).length * 0.6).toFixed(2)}))`,
+      }}
     >
       {num(value)}
     </span>
