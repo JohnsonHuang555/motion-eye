@@ -26,6 +26,9 @@ const fixtureCommands: GameCommands = {
   inputKey: noop,
   submitInput: noop,
   exit: noop,
+  pause: noop,
+  resume: noop,
+  finishPractice: noop,
   attachStage: () => ({ report: noop, detach: noop }),
   now: () => 2000, // a frozen answer clock: 6 s left of 8 s
   debugSettle: noop,

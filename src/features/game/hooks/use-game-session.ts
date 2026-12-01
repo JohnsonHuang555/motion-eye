@@ -12,6 +12,7 @@ import type { InputKey } from '../domain/answer-validator';
 import type { InterruptionReason, Renderer } from '../domain/types';
 import { createBrowserClock } from '../infrastructure/clock/browser-clock';
 import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
+import { createPracticeRepository } from '../infrastructure/storage/practice-repository';
 import { APP_VERSION } from '@/config/app';
 import { createGameStore } from '../stores/game-store';
 import type { GameStore } from '../stores/game-store';
@@ -24,6 +25,10 @@ export interface GameCommands {
   inputKey(key: InputKey): void;
   submitInput(): void;
   exit(): void;
+  /** Practice only. */
+  pause(): void;
+  resume(): void;
+  finishPractice(): void;
   /**
    * Registers a mounted stage. Only the most recently attached stage may report; a detached (or
    * superseded) stage's callbacks are ignored, and its last size is never reused.
@@ -63,6 +68,7 @@ export function useGameSession(initialOptions: StartOptions): GameSessionHandle 
     const controller = new GameController({
       clock,
       repository: createLocalStorageRepository({ appVersion: APP_VERSION }),
+      practiceRepository: createPracticeRepository(),
       getRenderer: () => rendererRef.current,
       createSessionId,
       createSeed: randomUint32,
@@ -102,6 +108,9 @@ export function useGameSession(initialOptions: StartOptions): GameSessionHandle 
       inputKey: (k) => controllerRef.current?.inputKey(k),
       submitInput: () => controllerRef.current?.submitInput(),
       exit: () => controllerRef.current?.exit(),
+      pause: () => controllerRef.current?.pause('user'),
+      resume: () => controllerRef.current?.resume(),
+      finishPractice: () => controllerRef.current?.finishPractice(),
       attachStage: () => {
         const mount = ++stageSeqRef.current;
         stageRef.current = { mount, latest: null };
