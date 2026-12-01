@@ -52,6 +52,9 @@ function ClassicHistory({ records }: { records: readonly GameRecord[] }) {
     () => sortHistory(records, sort, ruleset === 'all' ? null : ruleset),
     [records, sort, ruleset],
   );
+  /** Ranked by score / accuracy across rule versions: historical reference only, not a ranking. */
+  const crossRuleset =
+    ruleset === 'all' && (sort === 'score' || sort === 'accuracy') && rulesets.length > 1;
 
   if (records.length === 0)
     return (
@@ -81,6 +84,10 @@ function ClassicHistory({ records }: { records: readonly GameRecord[] }) {
           onChange={(v) => {
             setSort(v);
             setShown(PAGE);
+            // Scores of different rulesets are not comparable (Review P2-04): ranking by score starts
+            // with the current ruleset when it has records; "all versions" stays selectable.
+            if (v === 'score' && ruleset === 'all' && rulesets.includes(RULESET_VERSION))
+              setRuleset(RULESET_VERSION);
           }}
           testId="history-sort"
           options={(['newest', 'oldest', 'score', 'accuracy'] as const).map((s) => ({
@@ -108,6 +115,16 @@ function ClassicHistory({ records }: { records: readonly GameRecord[] }) {
           </select>
         </label>
       </div>
+      {crossRuleset && (
+        <p
+          role="note"
+          data-testid="history-cross-ruleset"
+          className="bg-warning-soft border-warning/40 text-text mt-3 flex gap-2 rounded-md border p-3 text-[13px]"
+        >
+          <Icon name="alert" className="text-warning mt-0.5 size-4 flex-none" />
+          {t('history.crossRuleset')}
+        </p>
+      )}
       <p className="text-text-2 mt-3 text-[13px]" data-testid="history-count">
         {t('history.count', {
           shown: num(Math.min(shown, list.length)),
