@@ -52,8 +52,21 @@ export class GameSession {
     return cancel;
   }
 
-  setPlayback(p: Playback | null): void {
+  /** The playback of the current round attempt (owned by this session until it ends). */
+  setPlayback(p: Playback): void {
     this.playback = p;
+  }
+
+  /**
+   * Playback ownership (Review P1-03): only the playback that is still the current one may clear the
+   * reference — a late callback of an older playback can never drop (or cancel) a newer one.
+   */
+  clearPlaybackIfCurrent(p: Playback): void {
+    if (this.playback === p) this.playback = null;
+  }
+
+  get currentPlayback(): Playback | null {
+    return this.playback;
   }
 
   cancelPlayback(): void {

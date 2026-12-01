@@ -5,6 +5,13 @@
  * Lifecycle handled here: start · restart · user exit · interruption (visibility, stage resize,
  * orientation, route change, unmount, renderer error) · completion (save once) · presentation.
  *
+ * Round attempts (Review P1-03): practice pause / resume keeps the SAME session, so every async step
+ * (countdown, notice, fixation, prepare, playback, deadline, feedback) is bound to a ROUND ATTEMPT —
+ * session + generation + question id (+ renderer for renderer callbacks). Pause, resume, finish,
+ * interrupt, restart, dispose, presentation and every new round bump the generation; a callback whose
+ * attempt is no longer current is dropped BEFORE any side effect (renderer, playback reference,
+ * snapshot, motion data, error handling).
+ *
  * Practice (Phase 2C): the same engine with the practice Mode Policy. Visibility / effective stage
  * changes PAUSE a practice session instead of interrupting it (the Classic interruption policy is
  * unchanged). A practice result is committed ONLY to the practice repository — never to `repository`.
@@ -156,6 +163,14 @@ export const EMPTY_SNAPSHOT: GameSnapshot = Object.freeze<GameSnapshot>({
 
 type Listener = (snapshot: GameSnapshot) => void;
 
+/** Identity of one round attempt (see the file header). */
+interface RoundAttempt {
+  readonly session: GameSession;
+  readonly generation: number;
+  readonly questionId: string;
+  readonly renderer: Renderer;
+}
+
 const ACTIVE_PHASES: ReadonlySet<GamePhaseName> = new Set([
   'COUNTDOWN',
   'READY',
@@ -188,6 +203,8 @@ export class GameController {
   private stageBaseline: StageObservation | null = null;
   private sessionsStarted = 0;
   private practiceSummary: PracticeSummary | null = null;
+  /** Round-attempt generation; bumping it invalidates every pending callback of older attempts. */
+  private generation = 0;
 
   constructor(deps: ControllerDeps) {
     this.deps = deps;
@@ -241,6 +258,7 @@ export class GameController {
         };
     const session = new GameSession(this.deps.createSessionId(), config, this.deps.clock);
     this.session = session;
+    this.invalidateAttempts();
     this.sessionsStarted += 1;
     this.input = '';
     this.save = { status: 'not-saved' };
@@ -305,6 +323,7 @@ export class GameController {
     if (!session || !this.isPractice) return;
     if (session.engine.phase.name === 'PAUSED') return;
     if (!session.engine.pause(reason).ok) return;
+    this.invalidateAttempts();
     session.cancelPending();
     this.deps.getRenderer()?.clear();
     this.input = '';
@@ -317,6 +336,7 @@ export class GameController {
     const session = this.session;
     if (!session || !this.isPractice) return;
     if (!session.engine.resume().ok) return;
+    this.invalidateAttempts();
     // The stage may have changed while paused (that is why we paused): accept the current size.
     this.stageBaseline = this.latestStage;
     this.publish();
@@ -327,6 +347,7 @@ export class GameController {
   finishPractice(): void {
     const session = this.session;
     if (!session || !this.isPractice) return;
+    this.invalidateAttempts();
     session.cancelPending();
     if (!session.engine.finish().ok) return;
     this.present(session);
@@ -349,6 +370,7 @@ export class GameController {
       return;
     }
     if (!ACTIVE_PHASES.has(engine.phase.name) && engine.phase.name !== 'IDLE') return;
+    this.invalidateAttempts();
     engine.interrupt(reason);
     session.dispose();
     this.deps.getRenderer()?.clear();
@@ -423,8 +445,41 @@ export class GameController {
 
   // —— Flow ———————————————————————————————————————————————————————————————
 
+  private invalidateAttempts(): void {
+    this.generation += 1;
+  }
+
+  /** The session is the current one and no pause / resume / finish / restart … happened since. */
+  private isCurrent(session: GameSession, generation: number): boolean {
+    return !session.disposed && this.session === session && this.generation === generation;
+  }
+
+  /** Attempt still current AND the engine is in one of `phases` for the attempt's question. */
+  private attemptLive(a: RoundAttempt, phases: readonly GamePhaseName[]): boolean {
+    if (!this.isCurrent(a.session, a.generation)) return false;
+    const p = a.session.engine.phase;
+    return phases.includes(p.name) && 'question' in p && p.question.id === a.questionId;
+  }
+
+  /**
+   * A renderer callback of the current attempt arrived, but the stage mounted a NEW renderer since
+   * (remount): the old renderer's result is ignored and the round that lost its renderer is ended the
+   * same way as before — practice pauses (voided round, resumable on the new stage), Classic stops
+   * with `renderer-error`. Returns true when that happened.
+   */
+  private rendererReplaced(a: RoundAttempt): boolean {
+    if (this.deps.getRenderer() === a.renderer) return false;
+    this.invalidateAttempts();
+    if (this.isPractice) this.pause('stage-resized');
+    else this.interrupt('renderer-error');
+    return true;
+  }
+
   private scheduleCountdown(session: GameSession): void {
+    const generation = this.generation;
     session.schedule(COUNTDOWN_STEP_MS, () => {
+      if (!this.isCurrent(session, generation)) return;
+      if (session.engine.phase.name !== 'COUNTDOWN') return;
       const r = session.engine.tickCountdown();
       if (!r.ok) return;
       this.publish();
@@ -437,6 +492,7 @@ export class GameController {
     const phase = session.engine.phase;
     if (phase.name !== 'READY') return;
     const question = phase.question;
+    this.invalidateAttempts(); // a new round = a new attempt
     this.input = '';
     this.noticeShowing = phase.modeSwitchNotice;
     this.publish();
@@ -447,28 +503,37 @@ export class GameController {
       this.interrupt('renderer-error');
       return;
     }
+    const attempt: RoundAttempt = {
+      session,
+      generation: this.generation,
+      questionId: question.id,
+      renderer,
+    };
     // Measure during READY (fonts + layout), so motion starts with a stable width.
     const prepared = renderer.prepare(question.content);
     prepared.catch(() => undefined); // handled below; avoids an unhandled-rejection warning while waiting
     const startFixation = (then: () => void): void => {
+      const fixation = () =>
+        session.schedule(fixationMs, () => {
+          if (this.attemptLive(attempt, ['READY'])) then();
+        });
       if (!phase.modeSwitchNotice) {
-        session.schedule(fixationMs, then);
+        fixation();
         return;
       }
-      // Notice first (fixed), then a separate fixation period; both bound to this session/question.
+      // Notice first (fixed), then a separate fixation period; both bound to this attempt.
       session.schedule(MODE_SWITCH_NOTICE_MS, () => {
-        if (session.disposed || this.session !== session) return;
-        const now = session.engine.phase;
-        if (now.name !== 'READY' || now.question.id !== question.id) return;
+        if (!this.attemptLive(attempt, ['READY'])) return;
         this.noticeShowing = false;
         this.publish();
-        session.schedule(fixationMs, then);
+        fixation();
       });
     };
     startFixation(() => {
       prepared
         .then((size) => {
-          if (session.disposed || this.session !== session) return;
+          if (!this.attemptLive(attempt, ['READY'])) return; // stale: no side effect at all
+          if (this.rendererReplaced(attempt)) return;
           if (!session.engine.beginPlaying(question.id).ok) return;
           const plan = planMotion(question.motion, size);
           this.motion = {
@@ -480,8 +545,9 @@ export class GameController {
           const playback = renderer.play(plan);
           session.setPlayback(playback);
           return playback.done.then((outcome) => {
-            if (session.disposed || this.session !== session) return;
-            session.setPlayback(null);
+            session.clearPlaybackIfCurrent(playback); // ownership: never clears a newer playback
+            if (!this.attemptLive(attempt, ['PLAYING'])) return; // stale completion / cancel / error
+            if (this.rendererReplaced(attempt)) return;
             if (outcome.status === 'cancelled') return;
             if (outcome.status === 'error') {
               this.interrupt('renderer-error');
@@ -496,24 +562,28 @@ export class GameController {
             const opened = session.engine.openAnswer(question.id, outcome.actualTravelMs);
             if (!opened.ok) return;
             this.publish();
-            this.scheduleDeadline(session, question.id, opened.value.deadline);
+            this.scheduleDeadline(attempt, opened.value.deadline);
           });
         })
         .catch(() => {
-          if (!session.disposed && this.session === session) this.interrupt('renderer-error');
+          // Only a failure of the CURRENT attempt is a renderer error.
+          if (!this.attemptLive(attempt, ['READY', 'PLAYING'])) return;
+          if (this.rendererReplaced(attempt)) return;
+          this.interrupt('renderer-error');
         });
     });
   }
 
   /** Fires at the deadline; if a timer fires early, the engine refuses and we re-arm for the remainder. */
-  private scheduleDeadline(session: GameSession, questionId: string, deadline: number): void {
+  private scheduleDeadline(attempt: RoundAttempt, deadline: number): void {
     if (!Number.isFinite(deadline)) return; // practice without a timer: no deadline, no timer
+    const { session } = attempt;
     const remaining = Math.max(0, deadline - this.deps.clock.now());
     session.schedule(remaining, () => {
-      const r = session.engine.timeout(questionId);
+      if (!this.attemptLive(attempt, ['ANSWERING'])) return;
+      const r = session.engine.timeout(attempt.questionId);
       if (r.ok) this.onSettled(session, r.value);
-      else if (r.reason === 'deadline-not-reached')
-        this.scheduleDeadline(session, questionId, deadline);
+      else if (r.reason === 'deadline-not-reached') this.scheduleDeadline(attempt, deadline);
     });
   }
 
@@ -521,7 +591,11 @@ export class GameController {
     this.input = '';
     if (answer.final) this.commit(session); // completion is locked & saved before any feedback is shown
     this.publish();
+    const generation = this.generation;
     session.schedule(FEEDBACK_MS, () => {
+      if (!this.isCurrent(session, generation)) return; // paused / finished / restarted meanwhile
+      const p = session.engine.phase;
+      if (p.name !== 'FEEDBACK' || p.question.id !== answer.questionId) return;
       const r = session.engine.advance(answer.questionId);
       if (!r.ok) return;
       if (r.value.name === 'READY') this.enterReady(session);
@@ -562,6 +636,7 @@ export class GameController {
     const p = engine.phase;
     if (p.name === 'FEEDBACK') engine.advance(p.question.id);
     engine.markPresented();
+    this.invalidateAttempts();
     session.dispose();
     this.deps.getRenderer()?.clear();
     this.publish();
@@ -570,6 +645,7 @@ export class GameController {
   private abandonCurrent(reason: InterruptionReason): void {
     const session = this.session;
     if (!session) return;
+    this.invalidateAttempts();
     if (session.engine.isCompleted) this.present(session);
     else if (ACTIVE_PHASES.has(session.engine.phase.name) || session.engine.phase.name === 'IDLE')
       session.engine.interrupt(reason);

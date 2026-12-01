@@ -176,3 +176,37 @@ describe('Target font policy (P2-02)', () => {
       expect((await renderer.prepare('9'.repeat(n))).width).toBe(n * 70 + 8);
   });
 });
+
+describe('Review P1-03 — a stale prepare never touches the current attempt', () => {
+  it('prepare pending → clear (pause) → the late font result rejects and leaves the DOM empty', async () => {
+    const { target, font, renderer, flush } = setup();
+    renderer.beginSession();
+    const stale = renderer.prepare('1234');
+    const outcome = stale.then(
+      () => 'resolved',
+      (e: Error) => e.message,
+    );
+    renderer.clear(); // practice pause voids the round
+    font.finish(true);
+    await flush();
+    expect(await outcome).toBe('stale prepare');
+    expect(target.textContent).toBe('');
+    expect(target.style.visibility).toBe('hidden');
+  });
+
+  it('an older prepare finishing after a newer one never rewrites or re-measures the new text', async () => {
+    const { target, font, renderer, flush } = setup();
+    renderer.beginSession();
+    const a = renderer.prepare('111').then(
+      () => 'a-resolved',
+      (e: Error) => e.message,
+    );
+    renderer.clear();
+    const b = renderer.prepare('22222');
+    font.finish(true);
+    await flush();
+    expect(await a).toBe('stale prepare');
+    expect(await b).toEqual({ width: 5 * 70 + 8, height: 124 }); // primary font, new text
+    expect(target.textContent).toBe('22222');
+  });
+});

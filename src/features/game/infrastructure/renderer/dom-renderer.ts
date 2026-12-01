@@ -42,6 +42,9 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
   let generation = 0;
   let fontChoice: FontChoice | null = null;
   let decision: { generation: number; decision: FontDecision } | null = null;
+  // Review P1-03: every prepare / clear / new session bumps this; a prepare that resumes after an await
+  // with an older token is stale and must not touch the DOM, the font state or the measurement.
+  let prepareToken = 0;
 
   const startDecision = () => {
     if (!options.font || fontChoice !== null || decision) return;
@@ -68,12 +71,14 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
   return {
     beginSession() {
       if (disposed) return;
+      prepareToken += 1;
       resetFont();
       startDecision(); // prepare the digit font during the countdown
     },
 
     async prepare(content: string): Promise<TargetSize> {
       if (disposed) throw new Error('renderer disposed');
+      const token = ++prepareToken;
       hide();
       target.textContent = content;
       if (options.font) {
@@ -84,12 +89,16 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
           const choice = await pending.decision.promise;
           // A newer session (or dispose) started meanwhile: this result is stale.
           if (disposed || pending.generation !== generation) throw new Error('stale font decision');
+          // A newer prepare / clear happened while waiting: this attempt is stale (font state is left
+          // to the current attempt, which awaits the same per-session decision).
+          if (token !== prepareToken) throw new Error('stale prepare');
           fontChoice = choice;
           decision = null;
         }
         applyFont(fontChoice); // fixed for the whole session — never swapped mid-flight
       }
       if (disposed) throw new Error('renderer disposed');
+      if (token !== prepareToken) throw new Error('stale prepare');
       const size = measure(target); // forces layout with the chosen font
       if (!(size.width > 0) || !(size.height > 0)) throw new Error('target has no measurable size');
       return size;
@@ -169,6 +178,7 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
     },
 
     clear() {
+      prepareToken += 1;
       active?.cancel();
       hide();
       target.textContent = '';
@@ -176,6 +186,7 @@ export function createDomRenderer(options: DomRendererOptions): Renderer {
 
     dispose() {
       if (disposed) return;
+      prepareToken += 1;
       resetFont(); // releases the font timeout; late results are ignored
       active?.cancel();
       hide();
