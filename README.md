@@ -100,6 +100,10 @@ Screenshots (production build with the test harness; captures, not approved base
 ```bash
 pnpm screenshots       # Phase 2B + review + Phase 2C → docs/screenshots/phase-2b*, phase-2c
 pnpm screenshots:2c    # Phase 2C only → docs/screenshots/phase-2c
+pnpm test:e2e:concurrency   # multi-tab storage coordination (TD-01)
+pnpm test:e2e:cross-browser # smoke on Chromium, Firefox, WebKit + mobile emulation (needs those engines)
+pnpm test:frames            # deterministic frame-schedule simulation (30–240 Hz)
+pnpm balance:simulate       # GBS v0.1 hypothetical-player simulation → docs/analysis/
 ```
 
 ## Project structure
@@ -130,10 +134,16 @@ Rules for AI agents: [CLAUDE.md](CLAUDE.md).
 - Docker could not run in the agent's environment (no registry access); Docker flows are verified in
   GitHub Actions. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 - Records V1 had already pruned (beyond 200) cannot be recovered by the V2 migration.
-- E2E runs on Chromium only so far; Safari/Firefox and real devices are pending (Phase 2D).
+- Full E2E runs on Chromium; a risk-based smoke suite runs on Chromium, Firefox, WebKit and mobile
+  emulation in CI. Playwright engines and emulation are not real devices — real iOS / Android tests are
+  NOT RUN ([docs/REAL_DEVICE_QA.md](docs/REAL_DEVICE_QA.md)).
+- Cross-tab saves are coordinated with Web Locks; browsers without Web Locks / IndexedDB (e.g. a
+  plain-http LAN address) are not coordinated ([docs/LOCAL_DATA_SPEC.md](docs/LOCAL_DATA_SPEC.md) §8).
 - Visual regression is capture-only until the screenshots are design-approved (TD-05).
 - See [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
-- All balance numbers are unvalidated initial values (GBS v0.1).
+- All balance numbers are unvalidated initial values (GBS v0.1); the simulation in
+  [docs/GAME_BALANCE_ANALYSIS.md](docs/GAME_BALANCE_ANALYSIS.md) uses hypothetical players only.
+- Release risks: [docs/RELEASE_RISK_REGISTER.md](docs/RELEASE_RISK_REGISTER.md).
 
 ## Roadmap
 

@@ -15,6 +15,9 @@ sync. All of it is **unverified client data** (see `docs/ANTI_CHEAT_SPEC.md`).
 | `motion-eye:practice:config`                      | `version: 1`      | last practice setup                                                                                                              | practice             |
 | `motion-eye:tutorial`                             | `version: 1`      | tutorial completed / skipped + time                                                                                              | tutorial             |
 | `motion-eye:settings`                             | `version: 1`      | settings (below)                                                                                                                 | settings             |
+| `motion-eye:data-epoch`                           | `version: 1`      | coordination marker: clear counters per scope (`classic`, `practice`) — no player data (§8)                                      | kept by every clear  |
+| `motion-eye:write-seq`                            | integer           | coordination marker: mirror of the cross-tab write sequence — no player data (§8)                                                | kept by every clear  |
+| IndexedDB `motion-eye-coordination` › `seq`       | one integer       | authoritative write sequence number (§8); the only IndexedDB use — no player data                                                | not managed here     |
 | cookie `motion-eye-locale`                        | —                 | interface language (existing Phase 2B policy)                                                                                    | not managed here     |
 
 Backup keys (Review P2-03, `backup-key.ts`): `<prefix><timestamp>:<id>` with a random id
@@ -36,6 +39,7 @@ origin (even `motion-eyeball`) are never read, exported or removed.
 | `hapticEnabled` | boolean              | `false`  | Vibration API on answer results / end of run, where supported                                                                                      |
 | `reducedMotion` | `system` · `reduced` | `system` | `system` follows `prefers-reduced-motion` (always respected); `reduced` forces UI-only reduction. Never changes target speed (Classic or Practice) |
 | `highContrast`  | boolean              | `false`  | UI tokens only; the stage and target keep the standard look                                                                                        |
+| `qaDiagnostics` | boolean (optional)   | `false`  | Phase 2D-1 local QA diagnostics: per-round timing kept in the tab's memory for a CSV export (`HUMAN_PLAYTEST_GUIDE.md` §6); missing = off          |
 
 Field-by-field validation; a wrong `version` → defaults. Storage failures never break the site (values
 stay in memory). Applied before first paint by a tiny inline script (`html[data-motion]`,
@@ -102,6 +106,23 @@ the UI says "download started" and never "backup complete".
 Export and clear are two separate player actions: exporting from a clear dialog never closes the dialog
 and never deletes anything. A future import could only restore local, unverified data — never verified
 or leaderboard results.
+
+### 5.1 Historical data completeness (Phase 2D-1)
+
+Two independent statements are exported:
+
+- `completeness` (`complete` / `partial`) — whether everything **currently stored** could be read and
+  exported;
+- `historicalDataStatus` (`complete` / `possibly-incomplete` / `unknown`) — whether the career
+  statistics were **ever** damaged and only partly recovered. A kept recovery note (health `ok` with
+  `incomplete`) or a recovery happening now gives `possibly-incomplete`; unreadable data gives
+  `unknown`. A later game never resets it.
+
+`recovery` carries a summary of the kept note (`at`, `state`, `issues`) — never backup contents or raw
+data. The Settings export message explains the second status separately ("this export contains
+everything currently stored but cannot restore lost history"). The export is read from one snapshot
+under the storage lock (§8); if another tab holds the lock past the timeout the export fails with
+`busy` (no file).
 
 ## 6. Clear data policy
 
@@ -186,3 +207,52 @@ so "career statistics may be incomplete" is not cleared by the next game; it dis
 player clears Classic data. Profile shows "may be incomplete" for incomplete notes and "repaired, no
 career stats lost" otherwise — never low-level details. Recovery is idempotent: reads never write, a
 second read finds nothing new, a reload sees the same state.
+
+## 8. Cross-tab coordination (Phase 2D-1, TD-01)
+
+**Problem.** Every mutation is read → validate / recover → modify → write on `localStorage`. Two tabs
+doing it at the same time could both read 100 runs and both write 101: one run (and its lifetime stats)
+lost. Reproduced in E2E C-0 (unlocked read-modify-write in two tabs loses runs).
+
+**Lock.** Classic save (incl. recovery), practice save, every scoped clear, the settings merge and the
+export snapshot run as one **synchronous** critical section inside the exclusive same-origin Web Lock
+`motion-eye:storage` (`storage-lock.ts`). The whole read-validate-modify-write is inside — not only
+`setItem`. The critical section never awaits, so it can never take a second lock: no nested locks, no
+deadlock. A lock not granted within 5 s is aborted: `lock-timeout`, nothing written, never "saved".
+
+**Freshness.** A lock gives exclusion but not freshness: a tab can still read its process's stale copy
+of `localStorage` (E2E C-0b measures back-to-back saves under the bare lock; runs are lost — see `TEST_REPORT.md`). Inside the lock the tab waits
+until its `motion-eye:write-seq` mirror has reached the authoritative number kept in IndexedDB
+(`write-sequence.ts`, max 2 s, else the operation fails without writing); after writing it bumps both.
+IndexedDB holds this one number only — no player data, no migration.
+
+**Clear vs pending save (data epochs).** A run captures the epoch of its scope (`classic` / `practice`)
+when it **starts**. A clear bumps the epoch first (inside the lock), then removes the keys. A save whose
+captured epoch is older is refused (`cleared`): runs that were already going on — in any tab — when the
+player confirmed a clear never write the cleared records or lifetime stats back. Runs started after the
+clear save normally. Product rule: **a clear wins over every run that started before it.** Settings
+reset vs a concurrent settings change: the change merges only its own fields into the latest stored
+value, so a reset in another tab is not undone except for the field that was explicitly changed later.
+
+**Async save lifecycle.** The final result is locked before feedback (unchanged). Saving is now
+asynchronous: `pending` → `saved` / `duplicate` / `failed(reason)` / `skipped-debug`. The result
+screen shows "saving…" and stays fully usable; a new personal best is shown as confirmed only after a
+`saved` outcome. Restarting never cancels a pending save of the finished run; an old run's outcome
+never updates the new run's screen. The same session can be counted at most once (session ledger).
+Limit: if the tab is closed, reloaded or killed while a save is still pending (normally milliseconds),
+the browser may stop it — completion before closing **cannot be guaranteed**.
+
+**Reads.** `RecordRepository.snapshot()` reads, parses, validates and evaluates recovery once and
+derives records, lifetime stats, ruleset bests and health from that one payload (Profile, History, Home
+summary, export). Reads never write. Unknown newer schema versions stay protected.
+
+**Cross-tab views.** Settings and the practice setup reload on the `storage` event and on the same-tab
+`motion-eye:data-changed` event (one listener each, no write-back, no loop). A practice config key that
+is missing in readable storage means the default — the in-memory copy is used only when storage cannot
+be read. A settings change from another tab never alters a running game (stage size, speed or target).
+
+**Degradation.** Without `navigator.locks` (insecure context such as a plain-http LAN address, or an
+old browser) operations run uncoordinated: atomic within the tab, but two tabs are not coordinated
+(residual TD-01 risk, `RELEASE_RISK_REGISTER.md` RR-02). Without IndexedDB the lock still serialises
+writers but a stale view remains possible. The capability probe of the cross-browser smoke suite found
+Web Locks and IndexedDB in Chromium, Firefox and WebKit (automated engines, not real devices).

@@ -3,8 +3,8 @@
  *
  * The Web Lock gives mutual exclusion, but not freshness: browsers keep a per-process copy of
  * localStorage and deliver another tab's writes to it asynchronously. A tab that gets the lock right
- * after another tab released it can still read the old payload and overwrite the newer one (measured:
- * 3 of 50 concurrent saves lost in Chromium with the lock alone).
+ * after another tab released it can still read the old payload and overwrite the newer one (measured
+ * in E2E C-0b: back-to-back saves under the bare lock lose runs in Chromium).
  *
  * Fix: a write sequence number.
  *   - authoritative copy: IndexedDB (`motion-eye-coordination` / `seq` / `storage`) — IndexedDB is

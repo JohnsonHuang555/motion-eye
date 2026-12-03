@@ -468,6 +468,40 @@ questionId, renderer }`; start / pause / resume / finish / interrupt / dispose /
 - Tutorial: shares `mayHandleShortcut`; a cancelled fixation wait is settled (`attempt.wake`).
 - Practice: `Esc` / `P` pause through the same keyboard policy; the pause dialog is modal.
 
+## 12b. Phase 2D-1 — engineering hardening
+
+- **Storage coordination** (`storage-lock.ts`, `write-sequence.ts`, `data-epoch.ts`,
+  `coordinated-sinks.ts`): exclusive same-origin Web Lock `motion-eye:storage` around every synchronous
+  read-validate-modify-write; IndexedDB write sequence for cross-process freshness; data epochs so a
+  clear wins over runs started before it; 5 s lock timeout → `lock-timeout`; fallback without
+  `navigator.locks` is uncoordinated (documented). Details: `LOCAL_DATA_SPEC.md` §8.
+- **Async save lifecycle**: the controller's sinks return promises; `SaveStatus` gains `pending`;
+  outcomes are applied only to the session they belong to; restart never cancels a pending save; a
+  personal best is shown as confirmed only after `saved`. New `StorageErrorKind`s: `lock-timeout`,
+  `lock-failed`, `cleared`.
+- **Snapshots**: `RecordRepository.snapshot(): RecordSnapshot` = `{ health, records, lifetimeStats,
+rulesetBests, error, recoveryNote }` from one read / parse / validation / recovery evaluation; the older
+  getters derive from it. Used by Profile, History, Home summary and export.
+- **Export**: `historicalDataStatus` + `recovery` summary, export read under the lock (`busy`).
+- **Cross-tab views**: settings writes merge only changed fields under the lock; settings and the
+  practice setup reload on `storage` / `motion-eye:data-changed`; a missing practice config key loads the
+  default (memory copy only on read failure).
+- **Renderer diagnostics** (development / QA only): bounded frame-gap histogram, long-frame count
+  (> 50 ms) and duration error (actual − planned) next to frames / mean / max gap. No per-frame logs, no
+  remote tracking, no rule or penalty depends on them.
+- **Frame-schedule simulation** (`frame-schedule.test.ts`, `pnpm test:frames`): fake frame scheduler at
+  30 / 60 / 90 / 120 / 144 / 240 Hz, irregular intervals, a long gap, dropped frames, late and
+  non-monotonic timestamps: position is a function of elapsed time only, one complete pass, answer window
+  after the pass, no NaN / negative time, ≤ 2 snapshot publishes during motion. Algorithm evidence only.
+- **Motion calibration** (`motion-calibration.spec.ts`): measured Chromium pass times vs
+  `base × (1 + width / 1000)` for digits 2–8 and Lv.1 / 6 / 7 / 10 / 15 / 21 (`GAME_BALANCE_ANALYSIS.md` §1).
+- **Balance analysis** (`features/game/analysis/*`, `pnpm balance:simulate`): real engine, hypothetical
+  players, fixed seeds, no storage.
+- **QA diagnostics** (`features/qa/*`): opt-in setting, snapshot-derived per-round rows in memory, CSV
+  export (`HUMAN_PLAYTEST_GUIDE.md` §6).
+- **Test harness**: `/dev/storage-harness` (404 in production, like `/dev/layout-fixture`) for the
+  multi-tab E2E; cross-browser smoke via `playwright.cross-browser.config.ts`.
+
 ## 13. Known technical limitations
 
 - Docker cannot run in the agent's development environment (no registry access); the Docker flows are

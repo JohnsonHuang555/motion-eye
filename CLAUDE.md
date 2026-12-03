@@ -42,6 +42,17 @@ Read `docs/TECHNICAL_SPEC.md` and `docs/GAME_BALANCE.md` before changing game co
   `docs/LOCAL_DATA_SPEC.md`. Never use `localStorage.clear()`.
 - Local data is unverified; never treat it as a verified or leaderboard result (`docs/ANTI_CHEAT_SPEC.md`).
 
+## Storage coordination & QA (Phase 2D-1)
+
+- Every read-modify-write of Motion Eye storage runs inside `appStorageLock().run(() => …)` as ONE
+  synchronous critical section (never `await` inside it, never take a second lock). Saves go through the
+  coordinated sinks with a ticket taken when the run starts (data epochs): a clear wins over runs that
+  started before it. Never report a save as `saved` unless the lock reported success.
+- Read Classic data through `snapshot()` when more than one value is needed (one consistent payload).
+- Simulation / balance code (`features/game/analysis`) never touches storage; its players are hypotheses.
+- QA diagnostics stay in memory, opt-in, and never contain shown numbers, answers or key events.
+- Real-device, screen-reader and human-playtest results are NOT RUN unless a person recorded them.
+
 ## Rules & balance
 
 6. **Changing a core rule requires adding or updating tests** in the same change.

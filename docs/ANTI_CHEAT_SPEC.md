@@ -188,3 +188,13 @@ competitive windows are decided only after real player testing.
 - Phase 2C Review (P3-01): undecided Daily Challenge / Ranked rules re-labelled as Proposed / TBD
   (§3.5); "no residual risk" statements removed (threats 12–14). Specification only — no new
   anti-cheat feature.
+
+### Phase 2D-1 additions
+
+- Local QA diagnostics (`HUMAN_PLAYTEST_GUIDE.md` §6) are marked `local-unverified-qa`, live only in the
+  tab's memory, contain no shown numbers / answers / key events / fingerprints and are never eligible for
+  any ranking. Frame-quality figures (long frames, duration error) are diagnostics only: no threshold
+  disqualifies a run or flags cheating — device performance is not evidence of cheating, and any future
+  competitive threshold needs real-device and fairness validation first.
+- The competitive answer-window candidates (§5) are to be measured with Practice custom timers in
+  Phase 2D-2 (whole seconds; half-second candidates bracketed). Classic answer times are unchanged.
