@@ -274,13 +274,15 @@ export function SettingsPage() {
         <Group title={t('settings.data')} testId="settings-data">
           <p className="text-text-2 text-sm">{t('settings.data.intro')}</p>
           <p className="text-text-2 mt-1 text-[13px]" data-testid="settings-data-summary">
-            {profile
-              ? t('settings.data.summary', {
-                  games: num(profile.lifetime.totalGames),
-                  records: num(profile.records.length),
-                  practice: num(profile.practice.length),
-                })
-              : t('common.loading')}
+            {profile?.health.state === 'unavailable'
+              ? t('profile.unavailable.title') // never "0 games" when records cannot be read
+              : profile
+                ? t('settings.data.summary', {
+                    games: num(profile.lifetime.totalGames),
+                    records: num(profile.records.length),
+                    practice: num(profile.practice.length),
+                  })
+                : t('common.loading')}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button icon="download" onClick={() => void exportData()} data-testid="data-export">

@@ -191,11 +191,15 @@ describe('async Classic save', () => {
 describe('personal best only after a confirmed save', () => {
   const result = { finalScore: 900, isDebug: false } as GameResult;
   it('result model: every failure (timeout / uncertain / cleared / write-failed) → never a new best', () => {
-    for (const error of ['timeout', 'uncertain', 'cleared', 'write-failed', 'unavailable'] as const)
+    for (const error of ['timeout', 'cleared', 'write-failed', 'unavailable'] as const)
       expect(buildResultModel(result, [], 500, { status: 'failed', error }).best).toMatchObject({
         kind: 'new-best-unsaved',
         reason: 'failed',
       });
+    // uncertain: never a new best, and never claimed as "not saved" either
+    expect(
+      buildResultModel(result, [], 500, { status: 'failed', error: 'uncertain' }).best,
+    ).toMatchObject({ kind: 'new-best-unsaved', reason: 'uncertain' });
   });
 
   it('result model: pending → "not updated yet" (pending), saved → new best', () => {
@@ -258,7 +262,7 @@ describe('controller + real transactional store (fake-indexeddb engine)', () => 
     await rig.controller.saveSettled;
     expect(rig.snap().phase).toBe('GAME_OVER');
     expect(rig.snap().result).not.toBeNull();
-    expect(rig.snap().save).toEqual({ status: 'failed', error: 'invalid-ticket' });
+    expect(rig.snap().save).toEqual({ status: 'failed', error: 'unavailable' });
   });
 
   it('a normal run is saved exactly once', async () => {

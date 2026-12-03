@@ -303,7 +303,9 @@ function BestBanner({
             ? t('result.unsavedDebug')
             : b.reason === 'pending'
               ? t('result.unsavedPending')
-              : t('result.unsavedFailed')}
+              : b.reason === 'uncertain'
+                ? t('result.unsavedUncertain')
+                : t('result.unsavedFailed')}
       </span>
     </div>
   );
@@ -330,9 +332,11 @@ function SaveLine({ save }: { save: SaveStatus }) {
         name={failed ? 'alert' : save.status === 'saved' ? 'check' : 'info'}
         className="size-4 flex-none"
       />
-      {failed
-        ? t('save.failed', { reason: t(`save.error.${save.error}`) })
-        : t(SAVE_KEY[save.status])}
+      {failed && save.error === 'uncertain'
+        ? t('save.uncertain') // may have been saved — never "not saved"
+        : failed
+          ? t('save.failed', { reason: t(`save.error.${save.error}`) })
+          : t(SAVE_KEY[save.status])}
     </p>
   );
 }

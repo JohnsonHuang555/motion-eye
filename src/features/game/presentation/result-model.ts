@@ -13,7 +13,7 @@ export type BestState =
   | {
       readonly kind: 'new-best-unsaved';
       readonly previous: number | null;
-      readonly reason: 'failed' | 'debug' | 'pending';
+      readonly reason: 'failed' | 'debug' | 'pending' | 'uncertain';
     }
   /** Below (or equal to) the stored best. */
   | { readonly kind: 'below'; readonly previous: number; readonly gap: number };
@@ -53,7 +53,9 @@ export function buildResultModel(
           ? 'debug'
           : save.status === 'pending' || save.status === 'not-saved'
             ? 'pending'
-            : 'failed',
+            : save.status === 'failed' && save.error === 'uncertain'
+              ? 'uncertain' // may have been saved: never claim "not saved"
+              : 'failed',
     };
 
   const curve: ScorePoint[] = [{ index: 0, score: 0, outcome: 'start' }];

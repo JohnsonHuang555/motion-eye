@@ -208,6 +208,8 @@ export const en: Record<MessageKey, string> = {
   'result.firstRecord': 'Your first record.',
   'result.aboveBest': '{diff} above your previous {best}.',
   'result.unsavedFailed': 'but the result could not be saved, so your best was not updated.',
+  'result.unsavedUncertain':
+    'but it could not be confirmed that the result was saved, so your best may not be updated yet.',
   'result.unsavedPending': 'Saving — your personal best updates once the save is confirmed.',
   'result.unsavedDebug': '(debug runs are not saved, so your best was not updated.)',
   'result.gapToBest': 'Your best {best} · {gap} more to beat it',
@@ -239,6 +241,7 @@ export const en: Record<MessageKey, string> = {
   'save.notSaved': 'Not saved yet',
   'save.pending': 'Saving…',
   'save.failed': 'Result not saved: {reason}',
+  'save.uncertain': 'Could not confirm whether this result was saved. Check your profile later.',
   'save.error.unavailable':
     'local storage is not available right now — the game finished but its record could not be saved',
   'save.error.quota-exceeded': 'local storage is full',
@@ -610,7 +613,7 @@ export const en: Record<MessageKey, string> = {
   'qa.export': 'Export QA log (CSV, {n} rounds)',
   'settings.data.cancel': 'Cancel',
   'settings.data.irreversible': 'This cannot be undone.',
-  'settings.data.failed': 'Some data could not be deleted. Please try again.',
+  'settings.data.failed': 'The data could not be deleted and was left unchanged. Please try again.',
   'settings.data.partialClear':
     'Only part of the data was cleared: “{failed}” could not be cleared and was left unchanged. Please try again.',
   'settings.data.classic.title': 'Classic records',

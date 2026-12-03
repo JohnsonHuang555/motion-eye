@@ -95,7 +95,8 @@ export function RecoveryNotice({ health }: { health: StorageHealth | null }) {
     key = health.incomplete ? 'profile.recovery.partialIncomplete' : 'profile.recovery.partial';
   else if (health.state === 'unrecoverable') key = 'profile.recovery.unrecoverable';
   else if (health.state === 'unsupported') key = 'profile.recovery.unsupported';
-  else if (health.state === 'unavailable') key = 'profile.recovery.unavailable';
+  // unavailable: the page's own "records cannot be read" panel says it (no export hint: export
+  // needs the records too).
   else if (health.state === 'error') key = 'profile.recovery.error';
   else if (health.state === 'ok' && health.lastRecovery) {
     key =
