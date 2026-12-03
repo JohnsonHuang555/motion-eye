@@ -42,7 +42,7 @@ async function seed(
   payload: unknown = seedPayload(),
   extra: Record<string, string> = {},
 ) {
-  await page.goto('/');
+  await page.goto('/dev/storage-harness'); // same origin; does not open the game database
   await page.evaluate(
     ([p, more]) => {
       localStorage.clear(); // isolated screenshot context only

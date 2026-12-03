@@ -81,8 +81,8 @@ export async function classicPayload(page: Page): Promise<{
  * app open recreates it and imports any legacy localStorage game keys present at that moment — i.e. the
  * same path a browser with pre-ADR-001 data takes.
  */
-export const deleteGameDb = (page: Page) =>
-  page.evaluate(
+export async function deleteGameDb(page: Page): Promise<void> {
+  const r = await page.evaluate(
     () =>
       new Promise<string>((resolve) => {
         const req = indexedDB.deleteDatabase('motion-eye-local');
@@ -91,6 +91,8 @@ export const deleteGameDb = (page: Page) =>
         setTimeout(() => resolve('timeout'), 5000);
       }),
   );
+  if (r !== 'deleted') throw new Error(`game database not deleted: ${r}`);
+}
 
 /** Test isolation: this context's localStorage + game database emptied (never another origin's data). */
 export async function resetLocalData(page: Page): Promise<void> {

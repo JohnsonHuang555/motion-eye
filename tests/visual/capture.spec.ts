@@ -42,7 +42,7 @@ async function shot(page: Page, name: string, fullPage = false) {
 }
 
 async function seed(page: Page, best: number) {
-  await page.goto('/');
+  await page.goto('/dev/storage-harness'); // same origin; does not open the game database
   await page.evaluate((s) => {
     localStorage.setItem(
       'motion-eye:records',

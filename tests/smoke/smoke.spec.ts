@@ -142,7 +142,7 @@ test('S-5 settings: high contrast + reduced motion apply; data export downloads'
 });
 
 test('S-6 local storage recovery notice', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/dev/storage-harness'); // same origin; does not open the game database
   const p = seedPayload() as { meta: object };
   await page.evaluate(
     (payload) => localStorage.setItem('motion-eye:records', payload),

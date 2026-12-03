@@ -33,7 +33,7 @@ async function seed(
   extra: Record<string, string> = {},
   payload: unknown = seedPayload(),
 ) {
-  await page.goto('/');
+  await page.goto('/dev/storage-harness'); // same origin; does not open the game database
   await page.evaluate(
     ([p, more]) => {
       localStorage.setItem('motion-eye:records', p);
