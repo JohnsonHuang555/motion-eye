@@ -1,7 +1,7 @@
-# Test Report — Phase 2C review fixes · Phase 2C · Phase 2B history below
+# Test Report — Phase 2D-1 · Phase 2C review fixes · Phase 2C · Phase 2B history below
 
-- **Date:** 2026-12-01
-- **Branch / PR:** `feat/phase-2c-offline-mvp` · PR #3 (earlier sections: PR #2)
+- **Date:** 2026-12-03 (Phase 2D-1); earlier sections 2026-12-01
+- **Branch / PR:** `feat/phase-2d1-engineering-hardening` (Phase 2D-1); earlier: PR #3, PR #2
 - **Environments:**
   - Agent container: Node.js 22.23.5, pnpm 10.34.9, system Chrome. Docker is available but cannot
     reach the registry.
@@ -11,7 +11,44 @@
   - **FAIL** = executed and failed
   - **NOT RUN** = not executed (never reported as PASS)
 
-## Phase 2C review fixes (latest)
+## Phase 2D-1 — engineering hardening & QA foundation (latest)
+
+| Check                                                                                                             | Where                   | Result                                                                                                                                                           |
+| ----------------------------------------------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm install --frozen-lockfile` / `format:check` / `lint` / `typecheck`                                          | local + CI              | **PASS**                                                                                                                                                         |
+| `pnpm test` — 608 tests in 45 files (548 on main + 60)                                                            | local + CI + Docker dev | **PASS 608 / 608**                                                                                                                                               |
+| `pnpm test:frames` — frame-schedule simulation (30/60/90/120/144/240 Hz, irregular, gaps)                         | local + CI (in `test`)  | **PASS 17 / 17** (fake scheduler: algorithm evidence, not hardware)                                                                                              |
+| `pnpm test:quality` — 21,000 sets                                                                                 | local                   | **PASS** — R1–R4 0, R5 99.71 %, fallbacks 0                                                                                                                      |
+| `pnpm balance:simulate`                                                                                           | local                   | **PASS** — regenerated output identical to the committed file (fixed seeds)                                                                                      |
+| `pnpm build` (no harness)                                                                                         | local + CI              | **PASS** — `/dev/layout-fixture`, `/dev/storage-harness` 404; no harness / debug code in `.next/static`                                                          |
+| `pnpm test:e2e` — Chromium desktop + mobile projects                                                              | local + CI + Docker E2E | **PASS 79 / 79** locally (+ A-1 / A-2 accessibility sweep, 2 / 2, added after the full run; CI runs all)                                                         |
+| `pnpm test:e2e:concurrency` (multi-tab, in the E2E run)                                                           | local + CI              | **PASS** C-0 … C-15. C-0b (bare lock, no freshness step) kept **44 / 50** runs locally and 50 / 50 in CI — loss is timing-dependent, so the freshness step stays |
+| `pnpm test:e2e:cross-browser` — 9 smoke tests × 5 projects                                                        | CI                      | **PASS 43, skipped 2** (S-7 resize half on both mobile emulations; the visibility half ran)                                                                      |
+| ↳ locally (Chromium + Pixel 7 emulation only; no Firefox / WebKit download possible here)                         | local                   | **PASS 17, skipped 1**                                                                                                                                           |
+| Flaky stage-box test (Phase 2B "21–22"), 20 × each                                                                | local, 2 vCPU Xeon      | old test 20 / 20 · fixed test 20 / 20 · fixed test under full CPU load (`yes` × 2) 20 / 20                                                                       |
+| Motion calibration (Chromium measurement, digits 2–8, Lv.1/4/6/7/8/10/11/14/15/18/21)                             | local + CI              | **PASS** — measured − planned within −10 … +9 ms (`GAME_BALANCE_ANALYSIS.md` §1)                                                                                 |
+| axe-core (existing suites + A-1 sweep, high contrast + reduced motion on)                                         | local + CI              | **PASS** — 0 violations, no rule exceptions (not a WCAG conformance claim)                                                                                       |
+| `pnpm screenshots`                                                                                                | local                   | **PASS 17 / 17** capture tests; only changed captures committed (Settings + clear dialogs)                                                                       |
+| Performance audit (lab)                                                                                           | local                   | see `PERFORMANCE_REPORT.md` — CLS issue on `/practice` mobile found and fixed                                                                                    |
+| Docker dev / production / E2E                                                                                     | GitHub Actions          | **PASS** on the pushed commits (see the PR); local Docker **NOT RUN**                                                                                            |
+| Firefox / WebKit locally, real iOS / Android, real Safari, screen readers, high-refresh hardware, human playtests | —                       | **NOT RUN**                                                                                                                                                      |
+
+**Flaky test investigation.** The Phase 2B stage-box test sampled `data-phase` at arbitrary moments: a
+sample taken before the session's 0 ms start timer (phase `NONE`) or after a short phase ended did not
+match the expected set — a test race, not a stage-size bug (the box assertion itself never failed).
+The test now records every phase transition inside the page together with the stage box at that moment
+(MutationObserver) and asserts that all five phases occurred with an identical box; it waits for
+observable phases instead of time. The original failure did not reproduce in 20 local runs of the old
+test either (CI-load timing); no failure in 20 + 20 runs after the fix does not prove it can never flake.
+
+New / changed test files: `storage-coordination.test.ts`, `async-save.test.ts`,
+`local-data-2d1.test.ts`, `frame-schedule.test.ts`, `qa-session.test.ts`, `settings-runtime.test.ts`
+(+), `local-data.test.ts`, `review-ui.test.tsx`; E2E `concurrency.spec.ts` (16), `motion-calibration.spec.ts`,
+`qa-diagnostics.spec.ts` (2), `a11y-2d1.spec.ts` (2), `tests/smoke/smoke.spec.ts` (9 × 5). Changed by
+intent: `phase-2b.spec.ts` 21–22 (phase recording), `phase-2c.spec.ts` 2C-18/19 (coordination markers
+remain after a clear), `helpers.ts` (WebKit aborted-RSC-prefetch message ignored, nothing else).
+
+## Phase 2C review fixes
 
 Details per issue and pre-fix evidence: `docs/PHASE_2C_REVIEW_FIXES.md`.
 
