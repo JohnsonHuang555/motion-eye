@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { isTestHarnessEnabled } from '@/config/features';
-import { StorageHarness } from '@/features/qa/storage-harness';
+import { StorageHarness } from '#storage-harness';
 
 export const metadata: Metadata = { title: 'Storage harness', robots: { index: false } };
 
