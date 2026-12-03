@@ -6,8 +6,7 @@
  *   Neither changes the game target (speed, font, colour, size) — see globals.css.
  */
 import { useSyncExternalStore } from 'react';
-import { subscribeDataChanged } from '@/features/data/local-data';
-import { appStorageLock } from '@/features/game/infrastructure/storage/storage-lock';
+import { subscribeDataChanged } from '@/features/data/data-events';
 import {
   DEFAULT_SETTINGS,
   readSettings,
@@ -40,29 +39,21 @@ export function getSettings(): Settings {
 }
 
 /**
- * Updates and persists. The new value applies at once (even if storage fails); persisting runs under the
- * cross-tab storage lock and merges ONLY the changed fields into the latest stored settings, so a change
- * made meanwhile in another tab (or a reset) is never overwritten with stale values (Phase 2D-1).
+ * Updates and persists. The new value applies at once (even if storage fails). Persisting is ONE
+ * synchronous localStorage read-merge-write of ONLY the changed fields into the latest stored settings
+ * (Phase 2D-1 review): there is no asynchronous completion that could overwrite a newer value, rapid
+ * changes are applied in order, and a reset or change made in another tab keeps every field this
+ * update did not touch. Settings are UI preferences, not game records (ADR-001).
  * Resolves to whether the value was persisted.
  */
 export function updateSettings(patch: Partial<Omit<Settings, 'version'>>): Promise<boolean> {
-  current = validateSettings({ ...getSettings(), ...patch });
+  const s = storage();
+  const merged = validateSettings({ ...readSettings(s), ...patch });
+  lastSaveOk = writeSettings(s, merged);
+  // Stored fields from other tabs are picked up; if storage failed, the optimistic value stays.
+  current = lastSaveOk ? merged : validateSettings({ ...getSettings(), ...patch });
   emit();
-  return appStorageLock()
-    .run(() => {
-      const s = storage();
-      const merged = validateSettings({ ...readSettings(s), ...patch });
-      const ok = writeSettings(s, merged);
-      return { ok, merged };
-    })
-    .then((r) => {
-      lastSaveOk = r.ok && r.value.ok;
-      if (lastSaveOk && r.ok && JSON.stringify(r.value.merged) !== JSON.stringify(current)) {
-        current = r.value.merged; // picks up fields another tab changed meanwhile
-        emit();
-      }
-      return lastSaveOk;
-    });
+  return Promise.resolve(lastSaveOk);
 }
 
 /** Reloads from storage (e.g. after "Reset settings" removed the key). */
