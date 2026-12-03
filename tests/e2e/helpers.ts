@@ -64,9 +64,20 @@ export async function simulateHidden(page: Page): Promise<void> {
   });
 }
 
+/**
+ * WebKit reports a Next.js RSC prefetch (`?_rsc=…`) that it aborts during a navigation as an
+ * unhandled "… due to access control checks." rejection (seen only in the WebKit engines of the
+ * cross-browser smoke matrix). It is not an application error; only exactly this message is ignored —
+ * every other page error still fails the test. Real Safari is checked in docs/REAL_DEVICE_QA.md.
+ */
+const WEBKIT_ABORTED_RSC_PREFETCH = /\?_rsc=[\w-]+ due to access control checks\.$/;
+
 export function collectErrors(page: Page): string[] {
   const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  page.on('pageerror', (e) => {
+    if (WEBKIT_ABORTED_RSC_PREFETCH.test(e.message)) return;
+    errors.push(`pageerror: ${e.message}`);
+  });
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(`console: ${m.text()}`);
   });

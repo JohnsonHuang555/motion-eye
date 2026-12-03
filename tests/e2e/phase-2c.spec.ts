@@ -317,7 +317,20 @@ test('2C-18/19 export JSON; clearing is confirmed, scoped and updates every page
   await page.getByTestId('clear-confirm').click();
   await expect(page.getByTestId('settings-data-summary')).toContainText('正式場次 0');
   const keys = await page.evaluate(() => Object.keys(localStorage).sort());
-  expect(keys).toEqual(['another-app:key', 'motion-eye:tutorial']);
+  // Phase 2D-1 (TD-01): the coordination markers stay by design — they record only THAT a clear
+  // happened (so runs started before it cannot write cleared data back) and hold no player data.
+  expect(keys).toEqual([
+    'another-app:key',
+    'motion-eye:data-epoch',
+    'motion-eye:tutorial',
+    'motion-eye:write-seq',
+  ]);
+  const markers = await page.evaluate(() => [
+    localStorage.getItem('motion-eye:data-epoch'),
+    localStorage.getItem('motion-eye:write-seq'),
+  ]);
+  expect(JSON.parse(markers[0]!)).toMatchObject({ version: 1, classic: 1 });
+  expect(markers[1]).toMatch(/^\d+$/);
   await page.goto('/profile');
   await expect(page.getByTestId('profile-empty')).toBeVisible();
   await page.goto('/');
