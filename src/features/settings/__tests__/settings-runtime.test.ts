@@ -38,6 +38,29 @@ afterEach(() => {
 });
 
 describe('settings store', () => {
+  it('P2-02: rapid updates are applied in order; the last one is stored (no older value wins)', async () => {
+    const results = await Promise.all([
+      updateSettings({ masterVolume: 0.1 }),
+      updateSettings({ masterVolume: 0.5 }),
+      updateSettings({ masterVolume: 0.9 }),
+    ]);
+    expect(results).toEqual([true, true, true]);
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!).masterVolume).toBe(0.9);
+    expect(getSettings().masterVolume).toBe(0.9);
+  });
+
+  it('P2-02: a field changed by another tab is merged, never overwritten by this tab’s stale copy', () => {
+    updateSettings({ soundEnabled: false });
+    // another tab turns high contrast on (this tab's in-memory copy still says off)
+    const other = JSON.parse(localStorage.getItem(SETTINGS_KEY)!);
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...other, highContrast: true }));
+    updateSettings({ soundEnabled: true });
+    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!)).toMatchObject({
+      soundEnabled: true,
+      highContrast: true,
+    });
+  });
+
   it('persists updates and applies UI-only document attributes', () => {
     updateSettings({ reducedMotion: 'reduced', highContrast: true, masterVolume: 0.3 });
     expect(JSON.parse(localStorage.getItem(SETTINGS_KEY)!)).toMatchObject({
@@ -62,11 +85,11 @@ describe('settings store', () => {
     expect(prefersReducedMotion()).toBe(true);
   });
 
-  it('keeps working (in memory) when storage writes fail', () => {
+  it('keeps working (in memory) when storage writes fail', async () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
-    expect(updateSettings({ soundEnabled: true })).toBe(false);
+    await expect(updateSettings({ soundEnabled: true })).resolves.toBe(false);
     expect(getSettings().soundEnabled).toBe(true);
     spy.mockRestore();
   });

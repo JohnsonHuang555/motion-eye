@@ -9,6 +9,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { readMovingTarget, waitForAnswering } from '../e2e/helpers';
 import { seedPayload } from '../e2e/seed-records';
+import { deleteGameDb } from '../e2e/local-db';
 
 const OUT = 'docs/screenshots/phase-2c-review';
 const DESKTOP = { width: 1440, height: 900 };
@@ -41,7 +42,7 @@ async function seed(
   payload: unknown = seedPayload(),
   extra: Record<string, string> = {},
 ) {
-  await page.goto('/');
+  await page.goto('/dev/storage-harness'); // same origin; does not open the game database
   await page.evaluate(
     ([p, more]) => {
       localStorage.clear(); // isolated screenshot context only
@@ -53,6 +54,7 @@ async function seed(
       extra,
     ] as const,
   );
+  await deleteGameDb(page); // legacy data → migrated on the next page load (ADR-001)
 }
 
 /** Damaged metadata + lagging career totals → partial recovery (P1-01 / P1-02). */
@@ -65,11 +67,11 @@ function damagedPayload() {
   };
 }
 
-/** Test harness: every storage read fails in this page (export failure). */
+/** Test harness: the game database cannot be read in this page (export failure, ADR-001). */
 const failReads = (page: Page) =>
   page.evaluate(() => {
-    Storage.prototype.getItem = () => {
-      throw new DOMException('denied', 'SecurityError');
+    IDBDatabase.prototype.transaction = () => {
+      throw new DOMException('denied', 'UnknownError');
     };
   });
 

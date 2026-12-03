@@ -11,8 +11,11 @@ import type { StartOptions } from '../application/game-controller';
 import type { InputKey } from '../domain/answer-validator';
 import type { InterruptionReason, Renderer } from '../domain/types';
 import { createBrowserClock } from '../infrastructure/clock/browser-clock';
-import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
-import { createPracticeRepository } from '../infrastructure/storage/practice-repository';
+import {
+  classicSink,
+  createGameDataStore,
+  practiceSink,
+} from '../infrastructure/storage/local-db-repository';
 import { APP_VERSION } from '@/config/app';
 import { createGameStore } from '../stores/game-store';
 import type { GameStore } from '../stores/game-store';
@@ -67,8 +70,9 @@ export function useGameSession(initialOptions: StartOptions): GameSessionHandle 
     const clock = createBrowserClock();
     const controller = new GameController({
       clock,
-      repository: createLocalStorageRepository({ appVersion: APP_VERSION }),
-      practiceRepository: createPracticeRepository(),
+      // Phase 2D-1 review (ADR-001): one IndexedDB transaction per save; tickets = data epochs.
+      repository: classicSink(createGameDataStore({ appVersion: APP_VERSION })),
+      practiceRepository: practiceSink(createGameDataStore()),
       getRenderer: () => rendererRef.current,
       createSessionId,
       createSeed: randomUint32,

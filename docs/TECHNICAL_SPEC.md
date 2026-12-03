@@ -468,11 +468,54 @@ questionId, renderer }`; start / pause / resume / finish / interrupt / dispose /
 - Tutorial: shares `mayHandleShortcut`; a cancelled fixation wait is settled (`attempt.wake`).
 - Practice: `Esc` / `P` pause through the same keyboard policy; the pause dialog is modal.
 
+## 12b. Phase 2D-1 — engineering hardening
+
+- **Storage (Phase 2D-1 review, ADR-001 — replaces the Phase 2D-1 lock / write-sequence design)**:
+  game documents live in IndexedDB `motion-eye-local` (`local-db.ts`: open with timeout + upgrade +
+  one-time legacy migration, typed failures, one transaction per operation; `local-db-repository.ts`:
+  `GameDataStore` with tickets, saves, clears, snapshots; `data-epoch.ts`: per-scope tokens). Every
+  save / clear is one readwrite transaction and succeeds only on `complete`; open / transaction timeouts
+  abort (`timeout`) or report `uncertain`. Preferences stay in localStorage. Details:
+  `LOCAL_DATA_SPEC.md` §8, `INDEXEDDB_MIGRATION.md`.
+- **Async save lifecycle**: the controller's sinks return promises; the ticket (possibly a promise) is
+  taken at run start and handed to the save unchanged; `SaveStatus` gains `pending`; outcomes are applied
+  only to their own session; restart never cancels a pending save; a personal best is confirmed only after
+  `saved`. `StorageErrorKind`s added: `cleared`, `invalid-ticket`, `write-failed`, `timeout`, `uncertain`.
+- **Reads / notifications**: `local-data-store.ts` (one readonly transaction per refresh:
+  loading / ready / unavailable; newest read wins); `data-events.ts` (same-tab event +
+  `BroadcastChannel('motion-eye:data')` after commit, scopes only; storage / focus / visibility fallback).
+- **Snapshots**: `RecordRepository.snapshot(): RecordSnapshot` = `{ health, records, lifetimeStats,
+rulesetBests, error, recoveryNote }` from one read / parse / validation / recovery evaluation; the older
+  getters derive from it. Used by Profile, History, Home summary and export.
+- **Export**: `historicalDataStatus` + `recovery` summary; Classic + practice from one readonly
+  transaction, settings from localStorage; database unreadable ⇒ export fails.
+- **Preferences**: settings writes merge only changed fields into the stored value; the practice setup
+  coalesces writes (300 ms, flushed on start / page hide / unmount, dropped on clear / other-tab change);
+  both reload on `storage` / `motion-eye:data-changed`; a missing practice config key loads the default.
+- **Renderer diagnostics** (development / QA only): bounded frame-gap histogram, long-frame count
+  (> 50 ms) and duration error (actual − planned) next to frames / mean / max gap. No per-frame logs, no
+  remote tracking, no rule or penalty depends on them.
+- **Frame-schedule simulation** (`frame-schedule.test.ts`, `pnpm test:frames`): fake frame scheduler at
+  30 / 60 / 90 / 120 / 144 / 240 Hz, irregular intervals, a long gap, dropped frames, late and
+  non-monotonic timestamps: position is a function of elapsed time only, one complete pass, answer window
+  after the pass, no NaN / negative time, ≤ 2 snapshot publishes during motion. Algorithm evidence only.
+- **Motion calibration** (`motion-calibration.spec.ts`): measured Chromium pass times vs
+  `base × (1 + width / 1000)` for digits 2–8 and Lv.1 / 6 / 7 / 10 / 15 / 21 (`GAME_BALANCE_ANALYSIS.md` §1).
+- **Balance analysis** (`features/game/analysis/*`, `pnpm balance:simulate`): real engine, hypothetical
+  players, fixed seeds, no storage.
+- **QA diagnostics** (`features/qa/*`): opt-in setting, snapshot-derived per-round rows in memory, CSV
+  export (`HUMAN_PLAYTEST_GUIDE.md` §6).
+- **Test harness**: `/dev/storage-harness` (404 in production, like `/dev/layout-fixture`) for the
+  multi-tab E2E (real transactional store + fault variants: aborted transaction, held transaction,
+  no IndexedDB, the pre-ADR two-transaction pattern); cross-browser smoke via
+  `playwright.cross-browser.config.ts` incl. `tests/smoke/data-integrity.spec.ts`.
+
 ## 13. Known technical limitations
 
 - Docker cannot run in the agent's development environment (no registry access); the Docker flows are
   verified by the GitHub Actions jobs `docker-dev`, `docker-prod` and `docker-e2e`. See TEST_REPORT.md.
-- E2E covered Chromium only (desktop, Pixel-class portrait and landscape emulation); WebKit/Firefox not yet.
+- Full E2E runs on Chromium (desktop + Pixel-class emulation); Firefox / WebKit run the smoke subset incl.
+  multi-tab data integrity (CI only — not installable in the agent environment).
 - See `docs/TECHNICAL_DEBT.md` for tracked debt (cross-tab write race, corrupted-V2 recovery, notice timing).
 - Real 120/144 Hz hardware was not available; refresh-rate behaviour is verified with simulated frame series.
 - Noto Sans TC is not bundled; CJK text uses system fonts in Phase 2A (numbers use bundled JetBrains Mono).

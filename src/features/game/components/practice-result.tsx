@@ -3,6 +3,7 @@
  * Practice result (Phase 2C). Shows only practice numbers — no Classic score, no personal best.
  * Average answer time = mean over submitted answers (time-outs excluded, shown separately).
  */
+import { QaExportButton } from '@/features/qa/qa-export-button';
 import { useI18n } from '@/i18n/i18n-provider';
 import { Badge } from '@/ui/badge';
 import { Button, ButtonLink } from '@/ui/button';
@@ -63,6 +64,7 @@ export function PracticeResult() {
         <Icon name="info" className="size-4" />
         {saveText}
       </p>
+      <QaExportButton />
 
       <dl className="mt-6 grid grid-cols-[repeat(2,minmax(0,1fr))] gap-4 max-sm:gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))]">
         <StatCard

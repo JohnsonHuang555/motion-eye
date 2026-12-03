@@ -19,6 +19,7 @@ import { mayHandleShortcut } from '../hooks/keyboard-policy';
 import { buildResultModel } from '../presentation/result-model';
 import { useGame, useGameSnapshot, usePresentation } from './game-context';
 import { ScoreChart } from './score-chart';
+import { QaExportButton } from '@/features/qa/qa-export-button';
 
 export function GameResult() {
   const { commands } = useGame();
@@ -93,6 +94,7 @@ export function GameResult() {
           <CountUp value={result.finalScore} />
           <BestBanner model={model} score={result.finalScore} />
           <SaveLine save={save} />
+          <QaExportButton />
           <div className="mt-4 flex flex-col items-start gap-3 max-sm:items-stretch">
             <Button
               ref={retryRef}
@@ -299,7 +301,11 @@ function BestBanner({
             : t('result.aboveBest', { diff: num(score - b.previous), best: num(b.previous) })
           : b.reason === 'debug'
             ? t('result.unsavedDebug')
-            : t('result.unsavedFailed')}
+            : b.reason === 'pending'
+              ? t('result.unsavedPending')
+              : b.reason === 'uncertain'
+                ? t('result.unsavedUncertain')
+                : t('result.unsavedFailed')}
       </span>
     </div>
   );
@@ -326,9 +332,11 @@ function SaveLine({ save }: { save: SaveStatus }) {
         name={failed ? 'alert' : save.status === 'saved' ? 'check' : 'info'}
         className="size-4 flex-none"
       />
-      {failed
-        ? t('save.failed', { reason: t(`save.error.${save.error}`) })
-        : t(SAVE_KEY[save.status])}
+      {failed && save.error === 'uncertain'
+        ? t('save.uncertain') // may have been saved — never "not saved"
+        : failed
+          ? t('save.failed', { reason: t(`save.error.${save.error}`) })
+          : t(SAVE_KEY[save.status])}
     </p>
   );
 }

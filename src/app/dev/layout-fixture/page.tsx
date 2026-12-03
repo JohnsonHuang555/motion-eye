@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { isTestHarnessEnabled } from '@/config/features';
-import { LayoutFixture } from '@/features/game/components/layout-fixture';
+import { LayoutFixture } from '#layout-fixture';
 
 export const metadata: Metadata = { title: 'Layout fixture', robots: { index: false } };
 

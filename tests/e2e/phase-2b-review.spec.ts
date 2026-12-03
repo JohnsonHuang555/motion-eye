@@ -6,6 +6,7 @@
 import { createRequire } from 'node:module';
 import { expect, test, type Page } from '@playwright/test';
 import { collectErrors, readMovingTarget, waitForAnswering } from './helpers';
+import { getDocument } from './local-db';
 
 const require = createRequire(import.meta.url);
 const AXE = require.resolve('axe-core/axe.min.js');
@@ -143,4 +144,5 @@ test('P2-01 leaving the tutorial mid-flight leaves no errors and no records', as
   const keys = await page.evaluate(() => Object.keys(localStorage));
   expect(keys).toContain('motion-eye:tutorial');
   expect(keys.filter((k) => k === 'motion-eye:records')).toEqual([]);
+  expect(await getDocument(page, 'motion-eye:records')).toBeNull(); // nor in IndexedDB (ADR-001)
 });

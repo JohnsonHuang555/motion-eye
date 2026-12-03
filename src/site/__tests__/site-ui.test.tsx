@@ -5,7 +5,7 @@ import { SpeedTrack } from '@/features/home/speed-track';
 import { readTutorialProgress } from '@/features/onboarding/tutorial-progress';
 import { TutorialScreen } from '@/features/onboarding/tutorial-screen';
 import { SelectionPage } from '@/features/selection/selection-page';
-import { renderWithI18n } from '@/testing/render';
+import { renderWithData } from '@/testing/render';
 import { ComingSoon } from '@/ui/coming-soon';
 
 const push = vi.fn();
@@ -20,8 +20,8 @@ beforeEach(() => {
 });
 
 describe('Coming Soon', () => {
-  it('renders a visible, non-interactive marker', () => {
-    renderWithI18n(<ComingSoon />);
+  it('renders a visible, non-interactive marker', async () => {
+    await renderWithData(<ComingSoon />);
     expect(screen.getByTestId('coming-soon')).toHaveTextContent('Coming Soon');
     expect(screen.queryByRole('button')).toBeNull();
     expect(screen.queryByRole('link')).toBeNull();
@@ -29,8 +29,8 @@ describe('Coming Soon', () => {
 });
 
 describe('Language switch', () => {
-  it('switches zh-TW ⇄ en, re-renders text, sets <html lang> and remembers the choice', () => {
-    renderWithI18n(<SelectionPage />);
+  it('switches zh-TW ⇄ en, re-renders text, sets <html lang> and remembers the choice', async () => {
+    await renderWithData(<SelectionPage />);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('選擇挑戰');
     fireEvent.click(screen.getByTestId('language-switcher'));
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Choose your challenge');
@@ -43,8 +43,8 @@ describe('Language switch', () => {
 });
 
 describe('Game selection', () => {
-  it('Number Rush + Classic launches /play, + Practice opens /practice; others cannot start', () => {
-    renderWithI18n(<SelectionPage />);
+  it('Number Rush + Classic launches /play, + Practice opens /practice; others cannot start', async () => {
+    await renderWithData(<SelectionPage />);
     expect(screen.getByTestId('launch')).toHaveAttribute('href', '/play');
     fireEvent.click(screen.getByTestId('mode-practice'));
     expect(screen.getByTestId('launch')).toHaveAttribute('href', '/practice');
@@ -66,8 +66,8 @@ describe('Game selection', () => {
       ).toBeInTheDocument();
   });
 
-  it('radio groups expose the selection to assistive tech', () => {
-    renderWithI18n(<SelectionPage />);
+  it('radio groups expose the selection to assistive tech', async () => {
+    await renderWithData(<SelectionPage />);
     expect(screen.getByTestId('content-number')).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(screen.getByTestId('content-shape'));
     expect(screen.getByTestId('content-shape')).toHaveAttribute('aria-checked', 'true');
@@ -76,7 +76,7 @@ describe('Game selection', () => {
 });
 
 describe('Home personal best', () => {
-  it('shows "no record" for the current ruleset even when other rulesets have records', () => {
+  it('shows "no record" for the current ruleset even when other rulesets have records', async () => {
     localStorage.setItem(
       'motion-eye:records',
       JSON.stringify({
@@ -107,7 +107,7 @@ describe('Home personal best', () => {
         ],
       }),
     );
-    renderWithI18n(<HomePage />);
+    await renderWithData(<HomePage />);
     expect(screen.getByTestId('best-score-value')).toHaveTextContent('尚無紀錄');
     expect(screen.getByTestId('start')).toHaveAttribute('href', '/play');
     // Phase 2C: Practice left "Coming Soon" and became a live entry.
@@ -115,7 +115,7 @@ describe('Home personal best', () => {
     expect(screen.getByTestId('home-practice')).toHaveAttribute('href', '/practice');
   });
 
-  it('shows a valid 0-point record as 0 (not "no record")', () => {
+  it('shows a valid 0-point record as 0 (not "no record")', async () => {
     localStorage.setItem(
       'motion-eye:records',
       JSON.stringify({
@@ -146,7 +146,7 @@ describe('Home personal best', () => {
         ],
       }),
     );
-    renderWithI18n(<HomePage />);
+    await renderWithData(<HomePage />);
     expect(screen.getByTestId('best-score-value')).toHaveTextContent(/^0$/);
   });
 });
@@ -159,7 +159,7 @@ describe('Reduced motion', () => {
       if (frames++ === 0) cb(performance.now()); // run exactly one frame
       return frames;
     });
-    renderWithI18n(<SpeedTrack />);
+    await renderWithData(<SpeedTrack />);
     const nums = document.querySelectorAll<HTMLElement>('[data-num]');
     expect(nums).toHaveLength(3);
     for (const n of nums) {
@@ -171,8 +171,8 @@ describe('Reduced motion', () => {
 });
 
 describe('Tutorial (isolated)', () => {
-  it('starts at the intro, can be skipped, and only writes tutorial progress', () => {
-    renderWithI18n(<TutorialScreen />);
+  it('starts at the intro, can be skipped, and only writes tutorial progress', async () => {
+    await renderWithData(<TutorialScreen />);
     expect(screen.getByTestId('tutorial')).toHaveAttribute('data-step', 'intro');
     expect(screen.getByTestId('tutorial-card-intro')).toHaveTextContent('目標只會出現一次');
     fireEvent.click(screen.getByTestId('tutorial-skip'));
@@ -185,7 +185,7 @@ describe('Tutorial (isolated)', () => {
     // jsdom has no layout: give the target a measurable size.
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(160);
     vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(124);
-    renderWithI18n(<TutorialScreen />);
+    await renderWithData(<TutorialScreen />);
     await act(async () => {
       fireEvent.click(screen.getByTestId('tutorial-start'));
     });

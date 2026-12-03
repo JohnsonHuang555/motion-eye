@@ -6,6 +6,7 @@
 import { createRequire } from 'node:module';
 import { expect, test, type Page } from '@playwright/test';
 import { collectErrors, readMovingTarget, waitForAnswering } from './helpers';
+import { deleteGameDb, getDocument } from './local-db';
 import { seedPayload } from './seed-records';
 
 const require = createRequire(import.meta.url);
@@ -30,7 +31,7 @@ async function axe(page: Page) {
 }
 
 async function seed(page: Page, extra: Record<string, string> = {}) {
-  await page.goto('/');
+  await page.goto('/dev/storage-harness'); // same origin; does not open the game database
   await page.evaluate(
     ([payload, more]) => {
       localStorage.setItem('motion-eye:records', payload);
@@ -38,6 +39,7 @@ async function seed(page: Page, extra: Record<string, string> = {}) {
     },
     [JSON.stringify(seedPayload()), extra] as const,
   );
+  await deleteGameDb(page); // legacy data → migrated on the next page load (ADR-001)
 }
 
 /** Practice setup via the UI; fast 2-digit choice unless overridden. */
@@ -142,8 +144,8 @@ test('2C-8 a 10-round practice ends with its result and never touches official r
   await expect(page.getByTestId('pr-rounds')).toHaveText('10');
   await expect(page.getByTestId('pr-correct')).toHaveText('6');
   await expect(page.getByTestId('practice-save')).toContainText('已保存');
-  const keys = await page.evaluate(() => Object.keys(localStorage));
-  expect(keys).not.toContain('motion-eye:records');
+  expect(await getDocument(page, 'motion-eye:records')).toBeNull();
+  expect(await getDocument(page, 'motion-eye:practice:history')).not.toBeNull();
   // Profile stays empty; the practice tab shows the session.
   await page.goto('/profile');
   await expect(page.getByTestId('profile-empty')).toBeVisible();
@@ -215,6 +217,14 @@ test('2C-14/15/16/17 settings persist; language, sound, motion and contrast appl
   await page.getByTestId('settings-sound').locator('..').click();
   await page.getByTestId('settings-volume').focus();
   await page.keyboard.press('Home');
+  // Phase 2D-1: settings persist asynchronously (cross-tab lock) — wait for the stored value.
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => JSON.parse(localStorage.getItem('motion-eye:settings') ?? '{}').masterVolume,
+      ),
+    )
+    .toBe(0);
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-contrast', 'high');
   await expect(page.locator('html')).toHaveAttribute('data-motion', 'reduced');
@@ -304,12 +314,17 @@ test('2C-18/19 export JSON; clearing is confirmed, scoped and updates every page
   await page.getByTestId('data-clear-classic').click();
   await expect(page.getByTestId('clear-dialog')).toContainText('練習紀錄、教學進度與設定會保留');
   await page.getByTestId('clear-cancel').click();
-  expect(await page.evaluate(() => localStorage.getItem('motion-eye:records'))).not.toBeNull();
+  expect(await getDocument(page, 'motion-eye:records')).not.toBeNull();
   await page.getByTestId('data-clear-classic').click();
   await page.getByTestId('clear-confirm').click();
   await expect(page.getByTestId('settings-data-summary')).toContainText('正式場次 0');
+  // ADR-001: game data is gone from the database; the new Classic token (no player data) remains.
   const keys = await page.evaluate(() => Object.keys(localStorage).sort());
   expect(keys).toEqual(['another-app:key', 'motion-eye:tutorial']);
+  expect(await getDocument(page, 'motion-eye:records')).toBeNull();
+  const epochs = JSON.parse((await getDocument(page, 'motion-eye:data-epoch'))!);
+  expect(epochs).toMatchObject({ version: 2, practice: 'initial' });
+  expect(epochs.classic).not.toBe('initial');
   await page.goto('/profile');
   await expect(page.getByTestId('profile-empty')).toBeVisible();
   await page.goto('/');

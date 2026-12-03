@@ -5,22 +5,26 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { collectErrors, playOne, readMovingTarget, waitForAnswering } from './helpers';
+import { deleteGameDb, readStored, resetLocalData } from './local-db';
 
 const RECORDS = 'motion-eye:records';
 const TUTORIAL = 'motion-eye:tutorial';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
+  await resetLocalData(page);
   await page.context().clearCookies();
 });
 
+/** Game records live in IndexedDB (ADR-001); the tutorial progress stays in localStorage. */
 const stored = (page: Page, key: string) =>
-  page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), key);
+  key === RECORDS
+    ? readStored(page, key)
+    : page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), key);
 
-/** A valid record of the current ruleset (for seeding a previous personal best). */
-const seedBest = (page: Page, score: number) =>
-  page.evaluate(
+/** A valid record of the current ruleset (legacy data, migrated on the next page load). */
+const seedBest = async (page: Page, score: number) => {
+  await page.evaluate(
     ([k, s]) =>
       localStorage.setItem(
         k as string,
@@ -54,6 +58,8 @@ const seedBest = (page: Page, score: number) =>
       ),
     [RECORDS, score] as const,
   );
+  await deleteGameDb(page);
+};
 
 test('2–3 mode selection enters Classic; unavailable modes cannot start a game', async ({
   page,
@@ -178,31 +184,47 @@ test('20 reduced motion: decorative motion stops, the game target still moves at
 test('21–22 phase changes never resize the stage; a real resize still interrupts', async ({
   page,
 }) => {
+  // Phase 2D-1 flake fix: instead of sampling the phase at arbitrary moments (a sample taken before
+  // the session started read "NONE"; one taken late could miss a short phase), every phase
+  // TRANSITION is recorded inside the page together with the stage box at that moment.
+  await page.addInitScript(() => {
+    const log: { phase: string; box: string }[] = [];
+    (window as unknown as { __phaseLog: typeof log }).__phaseLog = log;
+    new MutationObserver(() => {
+      const game = document.querySelector('[data-testid="game"]');
+      const stage = document.querySelector('[data-testid="stage"]');
+      const phase = game?.getAttribute('data-phase');
+      if (!phase || !stage || phase === log[log.length - 1]?.phase) return;
+      const r = stage.getBoundingClientRect();
+      log.push({ phase, box: [r.x, r.y, r.width, r.height].join(',') });
+    }).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-phase'],
+    });
+  });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/play?level=6&seed=12');
-  const boxes: string[] = [];
-  const phases = new Set<string>();
-  const sample = async () => {
-    phases.add((await page.getByTestId('game').getAttribute('data-phase')) ?? '');
-    boxes.push(JSON.stringify(await page.getByTestId('stage').boundingBox()));
-  };
-  await sample(); // COUNTDOWN
-  await readMovingTarget(page);
-  await sample(); // PLAYING
   for (let i = 0; i < 3; i++) {
     const seen = await readMovingTarget(page);
     const mode = await waitForAnswering(page);
-    await sample(); // ANSWERING (choice, later typed)
     if (mode === 'choice') await page.locator(`[data-option="${seen}"]`).click();
     else {
       for (const d of seen) await page.keyboard.press(d);
       await page.keyboard.press('Enter');
     }
     await expect(page.getByTestId('feedback')).toBeVisible();
-    await sample(); // FEEDBACK
   }
-  expect(phases).toEqual(new Set(['COUNTDOWN', 'PLAYING', 'ANSWERING', 'FEEDBACK']));
-  expect(new Set(boxes).size).toBe(1);
+  // wait for an observable state (the next round's READY), not for time
+  await expect(page.getByTestId('game')).toHaveAttribute('data-phase', /READY|PLAYING|ANSWERING/);
+  const log = await page.evaluate(
+    () => (window as unknown as { __phaseLog: { phase: string; box: string }[] }).__phaseLog,
+  );
+  const inRun = log.filter((e) => e.phase !== 'NONE');
+  for (const p of ['COUNTDOWN', 'READY', 'PLAYING', 'ANSWERING', 'FEEDBACK'])
+    expect(inRun.map((e) => e.phase)).toContain(p);
+  expect(new Set(inRun.map((e) => e.box)).size).toBe(1); // identical box in EVERY phase
   await expect(page.getByTestId('interrupted')).toHaveCount(0);
   // The resize policy itself is unchanged.
   await page.setViewportSize({ width: 1100, height: 700 });

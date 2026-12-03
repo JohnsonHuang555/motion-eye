@@ -5,7 +5,8 @@
  * single difficulty table).
  */
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { DATA_CHANGED_EVENT } from '@/features/data/data-events';
 import { useHydrated } from '@/lib/use-hydrated';
 import { STAGE_WIDTH } from '@/features/game/domain/difficulty';
 import {
@@ -24,7 +25,13 @@ import {
   type PracticeConfig,
   type PracticeRoundLimit,
 } from '@/features/game/domain/practice';
-import { createPracticeRepository } from '@/features/game/infrastructure/storage/practice-repository';
+import {
+  createPracticeRepository,
+  PRACTICE_CONFIG_KEY,
+} from '@/features/game/infrastructure/storage/practice-repository';
+
+/** Coalescing delay for setup writes (slider drags → one write). */
+export const CONFIG_WRITE_DELAY_MS = 300;
 import { useI18n } from '@/i18n/i18n-provider';
 import type { MessageKey } from '@/i18n/translate';
 import { SiteFooter, SitePage } from '@/site/site-footer';
@@ -44,7 +51,9 @@ export function PracticeSetupPage() {
   return (
     <SitePage>
       <SiteHeader />
-      {hydrated ? <PracticeSetup /> : <main id="main" className="flex-1" />}
+      {/* The placeholder reserves a full viewport so the footer does not jump when the form (read from
+          local storage after hydration) appears — Phase 2D-1 lab CLS 0.28 → 0 on a 390 × 844 phone. */}
+      {hydrated ? <PracticeSetup /> : <main id="main" className="min-h-svh flex-1" />}
       <SiteFooter />
     </SitePage>
   );
@@ -56,16 +65,62 @@ function PracticeSetup() {
   const [repo] = useState(() => createPracticeRepository());
   const [config, setConfig] = useState<PracticeConfig>(() => repo.loadConfig());
 
+  // Phase 2D-1 review P2-02 — persistence is NOT a side effect of a state updater (pure under Strict
+  // Mode). Changes are coalesced (one localStorage write per pause in slider movement) and flushed on
+  // start, unmount and page hide; the play page therefore always reads the last confirmed setup.
+  const pending = useRef<PracticeConfig | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flush = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const next = pending.current;
+    pending.current = null;
+    if (next) repo.saveConfig(next); // storage unavailable → kept in memory, practice still playable
+  }, [repo]);
+  const cancelPending = useCallback(() => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    pending.current = null;
+  }, []);
+  const schedule = (next: PracticeConfig) => {
+    pending.current = next;
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(flush, CONFIG_WRITE_DELAY_MS);
+  };
+  useEffect(() => {
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush();
+    };
+  }, [flush]);
+
+  // A clear (this tab) or a change / clear of the setup in another tab wins over a pending local write:
+  // the pending write is dropped (a cleared setup is never written back) and the setup is re-read.
+  useEffect(() => {
+    const reload = () => {
+      cancelPending();
+      setConfig(repo.loadConfig());
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === PRACTICE_CONFIG_KEY) reload();
+    };
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(DATA_CHANGED_EVENT, reload);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(DATA_CHANGED_EVENT, reload);
+    };
+  }, [repo, cancelPending]);
+
   const update = (patch: Partial<PracticeConfig>) => {
-    setConfig((c) => {
-      const next = validatePracticeConfig({ ...c, ...patch });
-      repo.saveConfig(next);
-      return next;
-    });
+    const next = validatePracticeConfig({ ...config, ...patch });
+    setConfig(next);
+    schedule(next);
   };
   const replace = (next: PracticeConfig) => {
-    repo.saveConfig(next);
     setConfig(next);
+    schedule(next);
   };
 
   const travel = config.baseDurationMs * (1 + approxTargetWidth(config.digits) / STAGE_WIDTH);
@@ -73,7 +128,8 @@ function PracticeSetup() {
   const dir = { ltr: '→', rtl: '←', random: '⇄' }[config.direction];
 
   const start = () => {
-    repo.saveConfig(config);
+    cancelPending();
+    repo.saveConfig(config); // the setup on screen is the one played (written before navigating)
     router.push('/practice/play');
   };
 

@@ -23,6 +23,8 @@ export interface PresentationState {
 
 export interface PresentationStore extends StoreApi<PresentationState> {
   beginRun(sessionId: string, previousBest: number | null): void;
+  /** The stored best arrives asynchronously (database read): applied only to the same run. */
+  setPreviousBest(sessionId: string, previousBest: number | null): void;
   recordAnswer(answer: AnswerResult, scoreAfter: number): MilestoneEvents;
   setPreviewSaveFailed(on: boolean): void;
 }
@@ -39,6 +41,9 @@ export function createPresentationStore(): PresentationStore {
     beginRun(sessionId, previousBest) {
       if (store.getState().sessionId === sessionId) return;
       store.setState({ sessionId, previousBest, milestones: INITIAL_MILESTONES });
+    },
+    setPreviousBest(sessionId, previousBest) {
+      if (store.getState().sessionId === sessionId) store.setState({ previousBest });
     },
     recordAnswer(answer, scoreAfter) {
       const s = store.getState();

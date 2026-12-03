@@ -7,10 +7,9 @@
 import { useCallback, useState } from 'react';
 import { useHydrated } from '@/lib/use-hydrated';
 import {
-  buildExport,
-  clearLocalData,
+  buildExportCoordinated,
+  clearLocalDataCoordinated,
   downloadExport,
-  type ClearResult,
   type DataScope,
   type ExportIssue,
   type LocalDataExport,
@@ -57,14 +56,22 @@ export function SettingsPage() {
       setToast({ text: t('settings.sound.failed'), tone: 'error' });
   };
 
-  const runClear = (action: ClearAction) => {
-    const r: ClearResult = clearLocalData(SCOPES[action]);
+  const [busy, setBusy] = useState(false);
+  const runClear = async (action: ClearAction) => {
+    setBusy(true);
+    // Game data: one database transaction per clear; runs started before it are never written back.
+    const r = await clearLocalDataCoordinated(SCOPES[action]);
+    setBusy(false);
     setConfirm(null);
     setExportState(null);
+    const cleared = Object.values(r.scopes).filter((x) => x === 'cleared').length;
+    const names = r.failed.map((x) => t(`settings.data.${x}.title` as MessageKey)).join('、');
     setToast(
       r.ok
         ? { text: t(`settings.data.done.${action}` as MessageKey), tone: 'success' }
-        : { text: t('settings.data.failed'), tone: 'error' },
+        : cleared > 0
+          ? { text: t('settings.data.partialClear', { failed: names }), tone: 'error' }
+          : { text: t('settings.data.failed'), tone: 'error' },
     );
   };
 
@@ -72,7 +79,13 @@ export function SettingsPage() {
   const download = (data: LocalDataExport, empty: boolean) => {
     try {
       const name = downloadExport(data);
-      setExportState({ kind: 'done', name, empty, partial: data.completeness === 'partial' });
+      setExportState({
+        kind: 'done',
+        name,
+        empty,
+        partial: data.completeness === 'partial',
+        historyIncomplete: data.historicalDataStatus === 'possibly-incomplete',
+      });
       setToast({ text: t('settings.data.exported', { name }), tone: 'success' });
     } catch {
       setExportState({ kind: 'failed', issues: [{ block: 'storage', kind: 'unavailable' }] });
@@ -81,8 +94,8 @@ export function SettingsPage() {
   };
 
   /** Export never clears anything and never closes the clear dialog: two separate player actions. */
-  const exportData = () => {
-    const outcome = buildExport();
+  const exportData = async () => {
+    const outcome = await buildExportCoordinated(); // one consistent moment across keys
     if (outcome.status === 'failed') {
       setExportState({ kind: 'failed', issues: outcome.issues });
       setToast({ text: t('settings.data.exportFailed'), tone: 'error' });
@@ -261,16 +274,18 @@ export function SettingsPage() {
         <Group title={t('settings.data')} testId="settings-data">
           <p className="text-text-2 text-sm">{t('settings.data.intro')}</p>
           <p className="text-text-2 mt-1 text-[13px]" data-testid="settings-data-summary">
-            {profile
-              ? t('settings.data.summary', {
-                  games: num(profile.lifetime.totalGames),
-                  records: num(profile.records.length),
-                  practice: num(profile.practice.length),
-                })
-              : t('common.loading')}
+            {profile?.health.state === 'unavailable'
+              ? t('profile.unavailable.title') // never "0 games" when records cannot be read
+              : profile
+                ? t('settings.data.summary', {
+                    games: num(profile.lifetime.totalGames),
+                    records: num(profile.records.length),
+                    practice: num(profile.practice.length),
+                  })
+                : t('common.loading')}
           </p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button icon="download" onClick={exportData} data-testid="data-export">
+            <Button icon="download" onClick={() => void exportData()} data-testid="data-export">
               {t('settings.data.export')}
             </Button>
           </div>
@@ -298,6 +313,17 @@ export function SettingsPage() {
               </li>
             ))}
           </ul>
+        </Group>
+
+        <Group title={t('settings.qa')} testId="settings-qa">
+          <Row icon="bug" title={t('settings.qa.title')} hint={t('settings.qa.hint')}>
+            <Switch
+              label={t('settings.qa.title')}
+              checked={s.qaDiagnostics}
+              testId="settings-qa-toggle"
+              onChange={(on) => void updateSettings({ qaDiagnostics: on })}
+            />
+          </Row>
         </Group>
 
         <Group title={t('settings.account')}>
@@ -333,7 +359,8 @@ export function SettingsPage() {
             </Button>
             <Button
               variant="danger"
-              onClick={() => confirm && runClear(confirm)}
+              onClick={() => confirm && void runClear(confirm)}
+              disabled={busy}
               data-testid="clear-confirm"
             >
               {confirm ? t(`settings.data.${confirm}.action` as MessageKey) : ''}
@@ -352,7 +379,7 @@ export function SettingsPage() {
             {confirm !== 'settings' && confirm !== 'tutorial' && (
               <button
                 type="button"
-                onClick={exportData}
+                onClick={() => void exportData()}
                 data-testid="clear-export"
                 className="text-secondary mt-3 inline-flex min-h-11 items-center gap-1.5 font-semibold underline"
               >
@@ -370,7 +397,7 @@ export function SettingsPage() {
 }
 
 type ExportState =
-  | { kind: 'done'; name: string; empty: boolean; partial: boolean }
+  | { kind: 'done'; name: string; empty: boolean; partial: boolean; historyIncomplete: boolean }
   | { kind: 'failed'; issues: readonly ExportIssue[] }
   | { kind: 'partial'; data: LocalDataExport; issues: readonly ExportIssue[] };
 
@@ -398,6 +425,11 @@ function ExportStatus({
         {t('settings.data.exportStarted', { name: state.name })}{' '}
         {state.empty && t('settings.data.exportEmpty')}{' '}
         {state.partial && t('settings.data.exportPartialDone')}{' '}
+        {state.historyIncomplete && (
+          <span data-testid="export-history-incomplete">
+            {t('settings.data.exportHistoryIncomplete')}{' '}
+          </span>
+        )}
         {t('settings.data.exportUnverified')}
       </p>
     );

@@ -240,6 +240,17 @@ describe('Game result', () => {
     expect(commands.start).toHaveBeenCalled();
   });
 
+  it('uncertain save: says it could not be confirmed — never "not saved", never a new best', () => {
+    renderGameUi(<GameResult />, done({ save: { status: 'failed', error: 'uncertain' } }), {
+      previousBest: 100,
+    });
+    const line = screen.getByTestId('save-status');
+    expect(line).toHaveTextContent('無法確認本場成績是否已保存');
+    expect(line).not.toHaveTextContent('成績未能保存');
+    expect(screen.getByTestId('new-best')).toHaveAttribute('data-saved', 'false');
+    expect(screen.getByTestId('new-best')).toHaveTextContent('無法確認成績是否已保存');
+  });
+
   it('saved new best shows the improvement', () => {
     renderGameUi(<GameResult />, done(), { previousBest: 1000 });
     expect(screen.getByTestId('new-best')).toHaveAttribute('data-saved', 'true');

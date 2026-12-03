@@ -34,14 +34,17 @@ export function feedbackEffects(
     if (fb.leveledUp) sounds.push('levelUp');
     return { sounds, haptic: fb.outcome === 'correct' ? 'correct' : 'wrong' };
   }
-  if (next.phase === 'GAME_OVER' && prev.phase !== 'GAME_OVER' && next.mode === 'classic') {
+  if (next.phase === 'GAME_OVER' && next.mode === 'classic') {
     const r = next.result;
-    const best =
-      r !== null &&
-      previousBest !== null &&
-      r.finalScore > previousBest &&
-      (next.save.status === 'saved' || next.save.status === 'duplicate');
-    return { sounds: [best ? 'newBest' : 'gameOver'], haptic: 'gameOver' };
+    const beats = r !== null && previousBest !== null && r.finalScore > previousBest;
+    const confirmed = next.save.status === 'saved' || next.save.status === 'duplicate';
+    const entering = prev.phase !== 'GAME_OVER';
+    // A possible new best waits for the (asynchronous) save: the sound plays once it is settled.
+    if (entering && beats && next.save.status === 'pending') return NONE;
+    const settledNow =
+      !entering && prev.save.status === 'pending' && next.save.status !== 'pending';
+    if (entering || (settledNow && beats))
+      return { sounds: [beats && confirmed ? 'newBest' : 'gameOver'], haptic: 'gameOver' };
   }
   return NONE;
 }

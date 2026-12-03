@@ -235,6 +235,7 @@ describe('Local data clearing', () => {
     const r = clearLocalData([scope], () => s);
     expect(r.ok).toBe(true);
     expect([...r.removed].sort()).toEqual([...gone].sort());
+    // ADR-001: the data epoch lives in IndexedDB; the localStorage clear leaves no marker behind.
     expect([...s.data.keys()].sort()).toEqual(
       before.filter((k) => !gone.includes(k as never)).sort(),
     );
@@ -245,6 +246,7 @@ describe('Local data clearing', () => {
     const s = fullStore();
     const r = clearLocalData(['classic', 'practice', 'tutorial', 'settings'], () => s);
     expect(r.ok).toBe(true);
+    // only foreign keys remain
     expect([...s.data.keys()].sort()).toEqual(['motion-eyeball', 'other-app:token']);
   });
 

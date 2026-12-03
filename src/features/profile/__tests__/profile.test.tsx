@@ -11,8 +11,8 @@ import {
 } from '@/features/game/infrastructure/storage/local-storage-repository';
 import { createPracticeRepository } from '@/features/game/infrastructure/storage/practice-repository';
 import { DEFAULT_PRACTICE_CONFIG } from '@/features/game/domain/practice';
-import { clearLocalData } from '@/features/data/local-data';
-import { renderWithI18n } from '@/testing/render';
+import { clearLocalDataCoordinated } from '@/features/data/local-data';
+import { renderWithData, settleLocalData } from '@/testing/render';
 import { HistoryPage } from '../history-page';
 import { careerAccuracy, milestones, rulesetsOf, sortHistory, trendSeries } from '../profile-model';
 import { ProfilePage } from '../profile-page';
@@ -72,7 +72,7 @@ beforeEach(() => {
 });
 
 describe('profile model', () => {
-  it('career accuracy = totalCorrect / totalAnswered (not a mean of run accuracies); none → null', () => {
+  it('career accuracy = totalCorrect / totalAnswered (not a mean of run accuracies); none → null', async () => {
     expect(careerAccuracy(life())).toBeNull();
     // Runs of 1/1 (100 %) and 1/9 (11 %): mean 55.6 %, career 2/10 = 20 %.
     expect(
@@ -80,7 +80,7 @@ describe('profile model', () => {
     ).toBe(0.2);
   });
 
-  it('trend series: oldest → newest, one ruleset, last N; values are the real record values', () => {
+  it('trend series: oldest → newest, one ruleset, last N; values are the real record values', async () => {
     const records = [rec(5), rec(4, { rulesetVersion: 'gbs-0.0' }), rec(3), rec(2), rec(1)]; // newest first as stored
     expect(trendSeries(records, 'score', 'all', 'gbs-0.1').map((p) => p.value)).toEqual([
       100, 200, 300, 500,
@@ -99,7 +99,7 @@ describe('profile model', () => {
     expect(trendSeries([], 'combo', 20, 'gbs-0.1')).toEqual([]);
   });
 
-  it('history sorting (newest, oldest, score, accuracy) and ruleset filter', () => {
+  it('history sorting (newest, oldest, score, accuracy) and ruleset filter', async () => {
     const records = [
       rec(3, { accuracy: 0.5 }),
       rec(9, { finalScore: 50, accuracy: 0.9, correctCount: 9, wrongCount: 1, totalAnswered: 10 }),
@@ -121,7 +121,7 @@ describe('profile model', () => {
     expect(rulesetsOf(records, 'gbs-0.1')).toEqual(['gbs-0.1', 'gbs-0.0']);
   });
 
-  it('milestones are derived from lifetime stats only (no dates)', () => {
+  it('milestones are derived from lifetime stats only (no dates)', async () => {
     const ms = milestones(
       life({
         totalGames: 10,
@@ -148,7 +148,7 @@ describe('profile model', () => {
 });
 
 describe('Profile page', () => {
-  it('no data → empty state (practice sessions do not count)', () => {
+  it('no data → empty state (practice sessions do not count)', async () => {
     createPracticeRepository().save({
       version: 1,
       id: 'p1',
@@ -167,12 +167,12 @@ describe('Profile page', () => {
       pausedMs: 0,
       endedBy: 'player',
     });
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByTestId('profile-empty')).toBeInTheDocument();
     expect(screen.getByTestId('local-data-notice')).toHaveTextContent('不會跨裝置');
   });
 
-  it('a valid 0-point run shows 0, not "no record"', () => {
+  it('a valid 0-point run shows 0, not "no record"', async () => {
     save(
       rec(0, {
         finalScore: 0,
@@ -186,24 +186,24 @@ describe('Profile page', () => {
         fastestSuccessfulBaseDurationMs: null,
       }),
     );
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByTestId('pf-current-best')).toHaveTextContent(/^0/);
     expect(screen.getByTestId('pf-accuracy')).toHaveTextContent('0%');
   });
 
-  it('current-ruleset best never borrows an older ruleset; older bests are shown separately', () => {
+  it('current-ruleset best never borrows an older ruleset; older bests are shown separately', async () => {
     save(rec(50, { rulesetVersion: 'gbs-0.0' }));
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByTestId('pf-current-best')).toHaveTextContent('尚無紀錄');
     expect(screen.getByTestId('pf-career-best')).toHaveTextContent('5,000');
     expect(screen.getByTestId('pf-other-rulesets')).toHaveTextContent('gbs-0.0');
   });
 
-  it('lifetime stats survive the 200-record limit; charts use only stored records', () => {
+  it('lifetime stats survive the 200-record limit; charts use only stored records', async () => {
     const repo = createLocalStorageRepository();
     repo.save(rec(1, { finalScore: 99_999 }));
     for (let i = 2; i <= MAX_RECORDS + 20; i++) repo.save(rec(i, { finalScore: 10 }));
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByTestId('pf-games')).toHaveTextContent('220');
     expect(screen.getByTestId('pf-career-best')).toHaveTextContent('99,999'); // pruned record's best kept
     expect(screen.getByTestId('trend-chart')).toHaveAttribute('data-points', '20');
@@ -211,10 +211,10 @@ describe('Profile page', () => {
     expect(screen.getByTestId('trend-chart')).toHaveAttribute('data-points', String(MAX_RECORDS));
   });
 
-  it('a single record draws one point; ruleset filter switches series', () => {
+  it('a single record draws one point; ruleset filter switches series', async () => {
     save(rec(1));
     save(rec(2, { rulesetVersion: 'gbs-0.0' }));
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByTestId('trend-chart')).toHaveAttribute('data-points', '1');
     fireEvent.change(screen.getByTestId('chart-ruleset'), { target: { value: 'gbs-0.0' } });
     expect(screen.getByTestId('trend-chart')).toHaveAttribute('data-points', '1');
@@ -224,28 +224,29 @@ describe('Profile page', () => {
     );
   });
 
-  it('updates immediately after local data is cleared', () => {
+  it('updates immediately after local data is cleared', async () => {
     save(rec(1));
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByTestId('pf-games')).toHaveTextContent('1');
-    act(() => void clearLocalData(['classic']));
+    await act(async () => void (await clearLocalDataCoordinated(['classic'])));
+    await settleLocalData();
     expect(screen.getByTestId('profile-empty')).toBeInTheDocument();
   });
 
-  it('storage errors: damaged data shows a recovery notice; blocked storage does not crash', () => {
+  it('storage errors: damaged data shows a recovery notice; blocked storage does not crash', async () => {
     save(rec(1));
     const raw = JSON.parse(localStorage.getItem('motion-eye:records')!);
     raw.lifetimeStats.totalTimeout = 999;
     localStorage.setItem('motion-eye:records', JSON.stringify(raw));
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByTestId('recovery-notice')).toHaveAttribute('data-state', 'partial');
   });
 });
 
 describe('History page', () => {
-  it('lists Classic records with sort / filter / load more and a summary-only detail', () => {
+  it('lists Classic records with sort / filter / load more and a summary-only detail', async () => {
     for (let i = 1; i <= 25; i++) save(rec(i, { rulesetVersion: i <= 5 ? 'gbs-0.0' : 'gbs-0.1' }));
-    renderWithI18n(<HistoryPage />);
+    await renderWithData(<HistoryPage />);
     expect(screen.getAllByTestId('history-row')).toHaveLength(20);
     fireEvent.click(screen.getByTestId('history-more'));
     expect(screen.getAllByTestId('history-row')).toHaveLength(25);
@@ -259,7 +260,7 @@ describe('History page', () => {
     expect(d).toHaveTextContent('不保存逐題答案');
   });
 
-  it('practice history is a separate view and never mixed into Classic rows', () => {
+  it('practice history is a separate view and never mixed into Classic rows', async () => {
     save(rec(1));
     createPracticeRepository().save({
       version: 1,
@@ -279,14 +280,14 @@ describe('History page', () => {
       pausedMs: 0,
       endedBy: 'limit',
     });
-    renderWithI18n(<HistoryPage />);
+    await renderWithData(<HistoryPage />);
     expect(screen.getAllByTestId('history-row')).toHaveLength(1);
     expect(screen.queryByTestId('practice-history-row')).toBeNull();
   });
 
-  it('practice view lists practice summaries only', () => {
+  it('practice view lists practice summaries only', async () => {
     search = new URLSearchParams('view=practice');
-    renderWithI18n(<HistoryPage />);
+    await renderWithData(<HistoryPage />);
     expect(screen.getByTestId('practice-history-empty')).toBeInTheDocument();
     expect(screen.queryByTestId('history-row')).toBeNull();
   });

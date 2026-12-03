@@ -208,6 +208,9 @@ export const en: Record<MessageKey, string> = {
   'result.firstRecord': 'Your first record.',
   'result.aboveBest': '{diff} above your previous {best}.',
   'result.unsavedFailed': 'but the result could not be saved, so your best was not updated.',
+  'result.unsavedUncertain':
+    'but it could not be confirmed that the result was saved, so your best may not be updated yet.',
+  'result.unsavedPending': 'Saving — your personal best updates once the save is confirmed.',
   'result.unsavedDebug': '(debug runs are not saved, so your best was not updated.)',
   'result.gapToBest': 'Your best {best} · {gap} more to beat it',
   'result.tieBest': 'You tied your best of {best}!',
@@ -238,13 +241,23 @@ export const en: Record<MessageKey, string> = {
   'save.notSaved': 'Not saved yet',
   'save.pending': 'Saving…',
   'save.failed': 'Result not saved: {reason}',
-  'save.error.unavailable': 'the browser does not allow local storage',
+  'save.uncertain': 'Could not confirm whether this result was saved. Check your profile later.',
+  'save.error.unavailable':
+    'local storage is not available right now — the game finished but its record could not be saved',
   'save.error.quota-exceeded': 'local storage is full',
   'save.error.corrupted': 'existing records are damaged',
   'save.error.backup-failed':
     'existing records are damaged and could not be backed up, so nothing was written',
   'save.error.unknown-version': 'records were written by a newer version and were left untouched',
   'save.error.invalid-record': 'the result data is invalid',
+  'save.error.cleared':
+    'your records were cleared after this game started, so this result is not saved',
+  'save.error.invalid-ticket':
+    'the save status could not be confirmed when this game started, so this result is not saved',
+  'save.error.write-failed': 'writing the local record failed; nothing was changed',
+  'save.error.timeout': 'saving timed out; nothing was changed',
+  'save.error.uncertain':
+    'it could not be confirmed whether this result was saved — check your profile later',
   'save.error.unknown': 'unknown error',
 
   'share.text':
@@ -418,8 +431,9 @@ export const en: Record<MessageKey, string> = {
     'Your local records cannot be read. The original data is backed up before anything is written; it is never just deleted.',
   'profile.recovery.unsupported':
     'Your local records were written by a newer version; this version will not overwrite them.',
+  'profile.unavailable.title': 'Records unavailable',
   'profile.recovery.unavailable':
-    'This browser is blocking local storage, so records cannot be read or saved.',
+    'Your local game records cannot be read right now. Please reload and try again.',
   'profile.recovery.error': 'There was a problem reading your local records.',
   'profile.recovery.past':
     'Your local records were recovered automatically on {date}; some career stats may be incomplete.',
@@ -584,9 +598,24 @@ export const en: Record<MessageKey, string> = {
   'settings.data.block.classic': 'Classic records',
   'settings.data.block.practice': 'practice history',
   'settings.data.block.settings': 'settings',
+  'settings.data.exportHistoryIncomplete':
+    'Note: your local records were recovered automatically in the past, so some career stats may be incomplete. This export contains everything currently stored but cannot restore lost history.',
+  'settings.qa': 'Testing tools',
+  'settings.qa.title': 'Local QA diagnostics',
+  'settings.qa.hint':
+    'For playtesters: records each round’s level, speed, travel time, outcome and frame timing in this tab’s memory only, exportable as CSV from the result screen. Nothing is uploaded; the numbers shown and your answers are never stored; official records are not affected.',
+  'qa.title': 'QA diagnostics',
+  'qa.device': 'Test device',
+  'qa.device.desktop': 'Desktop',
+  'qa.device.phone': 'Phone',
+  'qa.device.tablet': 'Tablet',
+  'qa.device.other': 'Other',
+  'qa.export': 'Export QA log (CSV, {n} rounds)',
   'settings.data.cancel': 'Cancel',
   'settings.data.irreversible': 'This cannot be undone.',
-  'settings.data.failed': 'Some data could not be deleted. Please try again.',
+  'settings.data.failed': 'The data could not be deleted and was left unchanged. Please try again.',
+  'settings.data.partialClear':
+    'Only part of the data was cleared: “{failed}” could not be cleared and was left unchanged. Please try again.',
   'settings.data.classic.title': 'Classic records',
   'settings.data.classic.desc':
     'Recent runs, career stats, bests of every rule version and their recovery backups.',

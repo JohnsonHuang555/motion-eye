@@ -172,9 +172,26 @@ type ReadResult =
     }
   | { kind: 'error'; error: StorageErrorKind };
 
+/**
+ * Everything a page needs from ONE read of the payload (Phase 2D-1): one `getItem`, one parse, one
+ * runtime validation, one recovery evaluation. Never writes. Another tab writing between two separate
+ * queries can therefore never mix two payload versions in one view.
+ */
+export interface RecordSnapshot {
+  readonly health: StorageHealth;
+  readonly records: readonly GameRecord[];
+  readonly lifetimeStats: LifetimeStats;
+  readonly rulesetBests: readonly RulesetBest[];
+  /** Read error of the classic payload (`null` when the payload was fully valid). */
+  readonly error: StorageErrorKind | null;
+  /** The validated recovery note of the payload, if any (also while a new recovery is pending). */
+  readonly recoveryNote: RecoveryNote | null;
+}
+
 /** Repository + diagnostics used by Profile / Settings (Phase 2C). */
 export interface LocalRecordRepository extends RecordRepository {
   health(): StorageHealth;
+  snapshot(): RecordSnapshot;
 }
 
 function errorKind(err: unknown): StorageErrorKind {
@@ -607,26 +624,42 @@ export function createLocalStorageRepository(
     },
 
     health(): StorageHealth {
+      return healthOf(read());
+    },
+
+    snapshot(): RecordSnapshot {
       const r = read();
-      if (r.kind === 'ok') {
-        const note = r.data.meta.recovery ?? null;
-        return {
-          state: 'ok',
-          lastRecovery: note,
-          incomplete: note ? isIncomplete(note.issues) : false,
-        };
-      }
-      if (r.kind === 'corrupted')
-        return {
-          state: r.state,
-          issues: r.issues,
-          incomplete: isIncomplete([...r.issues, ...(r.salvage.meta.recovery?.issues ?? [])]),
-        };
-      if (r.error === 'unknown-version') return { state: 'unsupported', error: r.error };
-      if (r.error === 'unavailable') return { state: 'unavailable', error: r.error };
-      return { state: 'error', error: r.error };
+      const data = r.kind === 'ok' ? r.data : r.kind === 'corrupted' ? r.salvage : empty();
+      return {
+        health: healthOf(r),
+        records: data.records,
+        lifetimeStats: data.lifetimeStats,
+        rulesetBests: Object.values(data.rulesetBests),
+        error: r.kind === 'ok' ? null : r.kind === 'corrupted' ? 'corrupted' : r.error,
+        recoveryNote: data.meta.recovery ?? null,
+      };
     },
   };
+
+  function healthOf(r: ReadResult): StorageHealth {
+    if (r.kind === 'ok') {
+      const note = r.data.meta.recovery ?? null;
+      return {
+        state: 'ok',
+        lastRecovery: note,
+        incomplete: note ? isIncomplete(note.issues) : false,
+      };
+    }
+    if (r.kind === 'corrupted')
+      return {
+        state: r.state,
+        issues: r.issues,
+        incomplete: isIncomplete([...r.issues, ...(r.salvage.meta.recovery?.issues ?? [])]),
+      };
+    if (r.error === 'unknown-version') return { state: 'unsupported', error: r.error };
+    if (r.error === 'unavailable') return { state: 'unavailable', error: r.error };
+    return { state: 'error', error: r.error };
+  }
 }
 
 /** `true` when the surviving records prove more than the stored best on ANY field. */

@@ -7,7 +7,7 @@
  *   P2-02  Settings: failed export → error, no download; partial → explicit confirmation; success /
  *          empty → "download started" wording (never "backup complete"); the clear dialog stays open.
  */
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RULESET_VERSION, type GameRecord } from '@/features/game/domain/types';
 import {
@@ -16,7 +16,7 @@ import {
 } from '@/features/game/infrastructure/storage/local-storage-repository';
 import { SETTINGS_KEY } from '@/features/settings/settings-model';
 import { SettingsPage } from '@/features/settings/settings-page';
-import { renderWithI18n } from '@/testing/render';
+import { breakIndexedDB, readDocs, renderWithData } from '@/testing/render';
 import { HistoryPage } from '../history-page';
 import { ProfilePage } from '../profile-page';
 
@@ -78,18 +78,18 @@ describe('P2-04 — cross-ruleset score comparison', () => {
     repo().save(rec(4, { finalScore: 700 }));
   }
 
-  it('date sort over all versions: every record, ruleset tag on every row, no notice', () => {
+  it('date sort over all versions: every record, ruleset tag on every row, no notice', async () => {
     seed();
-    renderWithI18n(<HistoryPage />);
+    await renderWithData(<HistoryPage />);
     expect(rows()).toEqual(['r4', 'r3', 'r2', 'r1']);
     expect(screen.queryByTestId('history-cross-ruleset')).toBeNull();
     for (const row of screen.getAllByTestId('history-row'))
       expect(row.textContent).toMatch(/gbs-0\.[01]/);
   });
 
-  it('score sort starts with the current ruleset (0-point run included, old record kept)', () => {
+  it('score sort starts with the current ruleset (0-point run included, old record kept)', async () => {
     seed();
-    renderWithI18n(<HistoryPage />);
+    await renderWithData(<HistoryPage />);
     fireEvent.click(within(screen.getByTestId('history-sort')).getByText('分數最高'));
     expect((screen.getByTestId('history-ruleset') as HTMLSelectElement).value).toBe(
       RULESET_VERSION,
@@ -98,9 +98,9 @@ describe('P2-04 — cross-ruleset score comparison', () => {
     expect(screen.queryByTestId('history-cross-ruleset')).toBeNull();
   });
 
-  it('all versions + score sort → shown, with the cross-ruleset notice (zh-TW)', () => {
+  it('all versions + score sort → shown, with the cross-ruleset notice (zh-TW)', async () => {
     seed();
-    renderWithI18n(<HistoryPage />);
+    await renderWithData(<HistoryPage />);
     fireEvent.click(within(screen.getByTestId('history-sort')).getByText('分數最高'));
     fireEvent.change(screen.getByTestId('history-ruleset'), { target: { value: 'all' } });
     expect(rows()).toEqual(['r1', 'r4', 'r2', 'r3']); // old score is not re-calculated or removed
@@ -109,34 +109,35 @@ describe('P2-04 — cross-ruleset score comparison', () => {
     );
   });
 
-  it('the notice in English, also for accuracy sort', () => {
+  it('the notice in English, also for accuracy sort', async () => {
     seed();
-    renderWithI18n(<HistoryPage />, 'en');
+    await renderWithData(<HistoryPage />, 'en');
     fireEvent.click(within(screen.getByTestId('history-sort')).getByText('Top accuracy'));
     expect(screen.getByTestId('history-cross-ruleset').textContent).toBe(
       'Scores from different ruleset versions may reflect different difficulty and scoring conditions and are shown for historical reference only.',
     );
   });
 
-  it('only one ruleset → no notice and no forced filter change', () => {
+  it('only one ruleset → no notice and no forced filter change', async () => {
     repo().save(rec(1));
     repo().save(zero(2));
-    renderWithI18n(<HistoryPage />);
+    await renderWithData(<HistoryPage />);
     fireEvent.click(within(screen.getByTestId('history-sort')).getByText('分數最高'));
     expect(rows()).toEqual(['r1', 'r2']);
     expect(screen.queryByTestId('history-cross-ruleset')).toBeNull();
   });
 
-  it('the all-time best explains it is historical reference only; lifetime stats unchanged', () => {
+  it('the all-time best explains it is historical reference only; lifetime stats unchanged', async () => {
     seed();
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByText('含所有規則版本，僅供歷史參考')).toBeTruthy();
-    expect(repo().lifetimeStats().value.totalGames).toBe(4);
+    // The legacy data was imported into IndexedDB unchanged.
+    expect(JSON.parse((await readDocs()).get(STORAGE_KEY)!).lifetimeStats.totalGames).toBe(4);
   });
 });
 
 describe('P1-02 — profile recovery notice', () => {
-  it('statistics lifted from records → "may be incomplete", still after later saves', () => {
+  it('statistics lifted from records → "may be incomplete", still after later saves', async () => {
     for (let i = 1; i <= 3; i++) repo().save(rec(i));
     const p = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     window.localStorage.setItem(
@@ -148,29 +149,29 @@ describe('P1-02 — profile recovery notice', () => {
     );
     repo().save(rec(4)); // recovery write
     repo().save(rec(5));
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     const n = screen.getByTestId('recovery-notice');
     expect(n.getAttribute('data-state')).toBe('ok');
     expect(n.textContent).toContain('部分生涯統計可能不完整');
   });
 
-  it('a repair that lost nothing → "repaired, no career stats lost"', () => {
+  it('a repair that lost nothing → "repaired, no career stats lost"', async () => {
     repo().save(rec(1));
     const p = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...p, recentSessionIds: 'x' }));
     repo().save(rec(2));
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByTestId('recovery-notice').textContent).toContain('生涯統計未受影響');
   });
 
-  it('a damaged recovery note never crashes the profile', () => {
+  it('a damaged recovery note never crashes the profile', async () => {
     repo().save(rec(1));
     const p = JSON.parse(window.localStorage.getItem(STORAGE_KEY)!);
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({ ...p, meta: { ...p.meta, recovery: { issues: 123 } } }),
     );
-    renderWithI18n(<ProfilePage />);
+    await renderWithData(<ProfilePage />);
     expect(screen.getByTestId('recovery-notice').getAttribute('data-state')).toBe('partial');
     expect(screen.getByTestId('profile-lifetime')).toBeTruthy(); // valid data still shown
   });
@@ -190,37 +191,35 @@ describe('P2-02 — settings export outcome', () => {
     return { created, click };
   }
 
-  it('success → download started, wording never claims a verified / complete backup', () => {
+  it('success → download started, wording never claims a verified / complete backup', async () => {
     repo().save(rec(1));
     const { click } = stubDownload();
-    renderWithI18n(<SettingsPage />);
+    await renderWithData(<SettingsPage />);
     fireEvent.click(screen.getByTestId('data-export'));
+    const status = await screen.findByTestId('export-status');
     expect(click).toHaveBeenCalledTimes(1);
-    const status = screen.getByTestId('export-status');
     expect(status.getAttribute('data-state')).toBe('success');
     expect(status.textContent).toMatch(/motion-eye-export-\d{4}-\d{2}-\d{2}\.json/);
     expect(status.textContent).toContain('未驗證');
     expect(status.textContent).not.toContain('備份完成');
   });
 
-  it('no records → empty export with an explicit "no game records" message', () => {
+  it('no records → empty export with an explicit "no game records" message', async () => {
     stubDownload();
-    renderWithI18n(<SettingsPage />, 'en');
+    await renderWithData(<SettingsPage />, 'en');
     fireEvent.click(screen.getByTestId('data-export'));
-    const status = screen.getByTestId('export-status');
+    const status = await screen.findByTestId('export-status');
     expect(status.getAttribute('data-state')).toBe('empty');
     expect(status.textContent).toContain('There are no game records yet');
   });
 
-  it('storage unreadable → failed: no download, error shown, data untouched', () => {
+  it('storage unreadable → failed: no download, error shown, data untouched', async () => {
     const { click } = stubDownload();
-    renderWithI18n(<SettingsPage />);
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new DOMException('denied', 'SecurityError');
-    });
+    await renderWithData(<SettingsPage />);
+    breakIndexedDB(); // game records cannot be read any more
     fireEvent.click(screen.getByTestId('data-export'));
     expect(click).not.toHaveBeenCalled();
-    const status = screen.getByTestId('export-status');
+    const status = await screen.findByTestId('export-status');
     expect(status.getAttribute('data-state')).toBe('failed');
     expect(status.textContent).toContain('匯出失敗');
     expect(status.textContent).toContain('請勿把這次操作當成已備份');
@@ -230,26 +229,28 @@ describe('P2-02 — settings export outcome', () => {
     repo().save(rec(1));
     window.localStorage.setItem(SETTINGS_KEY, '{broken');
     const { click, created } = stubDownload();
-    renderWithI18n(<SettingsPage />);
+    await renderWithData(<SettingsPage />);
     fireEvent.click(screen.getByTestId('data-export'));
-    expect(screen.getByTestId('export-partial').textContent).toContain('偏好設定');
+    expect((await screen.findByTestId('export-partial')).textContent).toContain('偏好設定');
     expect(click).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('export-partial-cancel'));
     expect(screen.queryByTestId('export-partial')).toBeNull();
     expect(click).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('data-export'));
-    fireEvent.click(screen.getByTestId('export-partial-continue'));
-    expect(click).toHaveBeenCalledTimes(1);
+    fireEvent.click(await screen.findByTestId('export-partial-continue'));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     const json = JSON.parse(await created[0]!.text());
     expect(json).toMatchObject({
       completeness: 'partial',
       issues: [{ block: 'settings', kind: 'parse-error' }],
       verification: 'local-unverified',
     });
-    expect(screen.getByTestId('export-status').getAttribute('data-state')).toBe('partial-done');
+    expect((await screen.findByTestId('export-status')).getAttribute('data-state')).toBe(
+      'partial-done',
+    );
   });
 
-  it('download initiation error → failed, not success', () => {
+  it('download initiation error → failed, not success', async () => {
     repo().save(rec(1));
     Object.assign(URL, {
       createObjectURL: vi.fn(() => {
@@ -257,41 +258,41 @@ describe('P2-02 — settings export outcome', () => {
       }),
       revokeObjectURL: vi.fn(),
     });
-    renderWithI18n(<SettingsPage />);
+    await renderWithData(<SettingsPage />);
     fireEvent.click(screen.getByTestId('data-export'));
-    expect(screen.getByTestId('export-status').getAttribute('data-state')).toBe('failed');
+    expect((await screen.findByTestId('export-status')).getAttribute('data-state')).toBe('failed');
   });
 
-  it('export from the clear dialog never clears and never closes the dialog', () => {
+  it('export from the clear dialog never clears and never closes the dialog', async () => {
     repo().save(rec(1));
     const { click } = stubDownload();
-    renderWithI18n(<SettingsPage />);
+    await renderWithData(<SettingsPage />);
     fireEvent.click(screen.getByTestId('data-clear-classic'));
     const dialog = screen.getByTestId('clear-dialog');
     fireEvent.click(within(dialog).getByTestId('clear-export'));
-    expect(click).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(screen.getByTestId('clear-dialog')).toBeTruthy();
-    expect(within(dialog).getByTestId('export-status').getAttribute('data-state')).toBe('success');
-    expect(window.localStorage.getItem(STORAGE_KEY)).not.toBeNull();
-    act(() => fireEvent.click(within(dialog).getByTestId('clear-confirm')));
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect((await within(dialog).findByTestId('export-status')).getAttribute('data-state')).toBe(
+      'success',
+    );
+    expect((await readDocs()).get(STORAGE_KEY)).toBeDefined();
+    await act(async () => fireEvent.click(within(dialog).getByTestId('clear-confirm')));
+    await waitFor(async () => expect((await readDocs()).get(STORAGE_KEY)).toBeUndefined());
   });
 
-  it('export failure inside the clear dialog → error shown, data kept, dialog open', () => {
+  it('export failure inside the clear dialog → error shown, data kept, dialog open', async () => {
     repo().save(rec(1));
     stubDownload();
-    renderWithI18n(<SettingsPage />);
+    await renderWithData(<SettingsPage />);
     fireEvent.click(screen.getByTestId('data-clear-all'));
-    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new DOMException('denied', 'SecurityError');
-    });
+    const restore = breakIndexedDB();
     fireEvent.click(within(screen.getByTestId('clear-dialog')).getByTestId('clear-export'));
     expect(
-      within(screen.getByTestId('clear-dialog'))
-        .getByTestId('export-status')
-        .getAttribute('data-state'),
+      (await within(screen.getByTestId('clear-dialog')).findByTestId('export-status')).getAttribute(
+        'data-state',
+      ),
     ).toBe('failed');
-    getItem.mockRestore();
-    expect(window.localStorage.getItem(STORAGE_KEY)).not.toBeNull();
+    restore();
+    expect((await readDocs()).get(STORAGE_KEY)).toBeDefined();
   });
 });

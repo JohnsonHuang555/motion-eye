@@ -6,7 +6,7 @@
  *   Neither changes the game target (speed, font, colour, size) — see globals.css.
  */
 import { useSyncExternalStore } from 'react';
-import { subscribeDataChanged } from '@/features/data/local-data';
+import { subscribeDataChanged } from '@/features/data/data-events';
 import {
   DEFAULT_SETTINGS,
   readSettings,
@@ -38,12 +38,22 @@ export function getSettings(): Settings {
   return current;
 }
 
-/** Updates and persists. The new value applies even if storage fails (returned flag = persisted). */
-export function updateSettings(patch: Partial<Omit<Settings, 'version'>>): boolean {
-  current = validateSettings({ ...getSettings(), ...patch });
-  lastSaveOk = writeSettings(storage(), current);
+/**
+ * Updates and persists. The new value applies at once (even if storage fails). Persisting is ONE
+ * synchronous localStorage read-merge-write of ONLY the changed fields into the latest stored settings
+ * (Phase 2D-1 review): there is no asynchronous completion that could overwrite a newer value, rapid
+ * changes are applied in order, and a reset or change made in another tab keeps every field this
+ * update did not touch. Settings are UI preferences, not game records (ADR-001).
+ * Resolves to whether the value was persisted.
+ */
+export function updateSettings(patch: Partial<Omit<Settings, 'version'>>): Promise<boolean> {
+  const s = storage();
+  const merged = validateSettings({ ...readSettings(s), ...patch });
+  lastSaveOk = writeSettings(s, merged);
+  // Stored fields from other tabs are picked up; if storage failed, the optimistic value stays.
+  current = lastSaveOk ? merged : validateSettings({ ...getSettings(), ...patch });
   emit();
-  return lastSaveOk;
+  return Promise.resolve(lastSaveOk);
 }
 
 /** Reloads from storage (e.g. after "Reset settings" removed the key). */

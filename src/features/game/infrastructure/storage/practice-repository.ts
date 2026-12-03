@@ -92,24 +92,35 @@ export function createPracticeRepository(
   };
 
   return {
+    /**
+     * Phase 2D-1 (cross-tab): storage is the source of truth whenever it can be read.
+     *   key absent (never saved, or removed by "clear" in ANY tab) → default — never a stale memory copy
+     *   key present but unparsable / invalid → validated default fields
+     *   storage unavailable or the read throws → the in-memory fallback (this tab's last setup)
+     */
     loadConfig() {
       const s = storage();
+      if (!s) return memoryConfig ?? DEFAULT_PRACTICE_CONFIG;
+      let raw: string | null;
       try {
-        const raw = s?.getItem(PRACTICE_CONFIG_KEY);
-        if (raw) {
-          const parsed: unknown = JSON.parse(raw);
-          if (isObject(parsed) && parsed.version === PRACTICE_SCHEMA_VERSION)
-            return validatePracticeConfig(parsed.config);
-        }
+        raw = s.getItem(PRACTICE_CONFIG_KEY);
       } catch {
-        /* fall through to the in-memory / default config */
+        return memoryConfig ?? DEFAULT_PRACTICE_CONFIG;
       }
-      return memoryConfig ?? DEFAULT_PRACTICE_CONFIG;
+      if (raw === null) return DEFAULT_PRACTICE_CONFIG;
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (isObject(parsed) && parsed.version === PRACTICE_SCHEMA_VERSION)
+          return validatePracticeConfig(parsed.config);
+      } catch {
+        /* unparsable → default */
+      }
+      return DEFAULT_PRACTICE_CONFIG;
     },
 
     saveConfig(config) {
       const valid = validatePracticeConfig(config);
-      memoryConfig = valid;
+      memoryConfig = valid; // used only while storage cannot be read
       const s = storage();
       if (!s) return false;
       try {
