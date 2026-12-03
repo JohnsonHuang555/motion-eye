@@ -42,12 +42,19 @@ Read `docs/TECHNICAL_SPEC.md` and `docs/GAME_BALANCE.md` before changing game co
   `docs/LOCAL_DATA_SPEC.md`. Never use `localStorage.clear()`.
 - Local data is unverified; never treat it as a verified or leaderboard result (`docs/ANTI_CHEAT_SPEC.md`).
 
-## Storage coordination & QA (Phase 2D-1)
+## Storage & QA (Phase 2D-1, ADR-001)
 
-- Every read-modify-write of Motion Eye storage runs inside `appStorageLock().run(() => …)` as ONE
-  synchronous critical section (never `await` inside it, never take a second lock). Saves go through the
-  coordinated sinks with a ticket taken when the run starts (data epochs): a clear wins over runs that
-  started before it. Never report a save as `saved` unless the lock reported success.
+- Game records (Classic, practice history, backups, data epochs) live ONLY in IndexedDB
+  `motion-eye-local` (`docs/adr/ADR-001-local-storage-architecture.md`). Every mutation goes through
+  `GameDataStore` (`local-db-repository.ts`) as ONE readwrite transaction; the staging callback is
+  synchronous (never `await` inside it). Never report `saved` / cleared before the transaction's
+  `complete`. Never add a second writable copy (no localStorage fallback, mirror or sequence).
+- Saves need the ticket taken when the run started; never refresh a ticket on retry. A clear replaces
+  the scope token and deletes the scope's documents in the same transaction.
+- Preferences (settings, practice setup, tutorial) stay in localStorage; no storage writes inside React
+  state updaters. Notify other views only after a commit (`notifyDataChanged`, scopes only, no data).
+- Storage tests check the committed documents, not only the API answer. fake-indexeddb is not browser
+  evidence; real engines run in `tests/e2e/concurrency.spec.ts` and `tests/smoke/data-integrity.spec.ts`.
 - Read Classic data through `snapshot()` when more than one value is needed (one consistent payload).
 - Simulation / balance code (`features/game/analysis`) never touches storage; its players are hypotheses.
 - QA diagnostics stay in memory, opt-in, and never contain shown numbers, answers or key events.

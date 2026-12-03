@@ -1,30 +1,45 @@
-# Local data specification (Phase 2C)
+# Local data specification (Phase 2C; storage architecture updated by ADR-001)
 
-All player data lives in the browser's `localStorage` of this origin. There are no accounts and no
-sync. All of it is **unverified client data** (see `docs/ANTI_CHEAT_SPEC.md`).
+All player data lives in the browser of this origin: **game records** (Classic records, practice
+history, their backups, data epochs) in the IndexedDB database `motion-eye-local` — the single
+authoritative store since the Phase 2D-1 review ([ADR-001](adr/ADR-001-local-storage-architecture.md));
+**preferences** (settings, practice setup, tutorial progress) in `localStorage`. There are no accounts
+and no sync. All of it is **unverified client data** (see `docs/ANTI_CHEAT_SPEC.md`).
 
 ## 1. Keys owned by Motion Eye
 
-| Key                                               | Schema            | Content                                                                                                                          | Scope (clear action) |
+Game documents (IndexedDB `motion-eye-local` v1, object store `documents`, key = document name,
+value = the same JSON string format as before):
+
+| Document                                          | Schema            | Content                                                                                                                          | Scope (clear action) |
 | ------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
 | `motion-eye:records`                              | V2 (`version: 2`) | Classic records (≤ 200), `lifetimeStats`, `rulesetBests`, ledger (≤ 1000 ids), quarantine (≤ 50), `meta` (+ optional `recovery`) | classic              |
 | `motion-eye:records:corrupted:<ts>:<id>`          | raw copy          | verified backup taken before a damaged payload is rewritten (legacy `…:<ts>` still recognised)                                   | classic              |
 | `motion-eye:records:quarantine:<ts>:<id>`         | JSON array        | quarantine overflow backup (legacy `…:<ts>` still recognised)                                                                    | classic              |
 | `motion-eye:practice:history`                     | `version: 1`      | practice summaries (≤ 100), aggregate numbers only                                                                               | practice             |
 | `motion-eye:practice:history:corrupted:<ts>:<id>` | raw copy          | verified backup of a damaged practice history (legacy `…:<ts>` still recognised)                                                 | practice             |
-| `motion-eye:practice:config`                      | `version: 1`      | last practice setup                                                                                                              | practice             |
-| `motion-eye:tutorial`                             | `version: 1`      | tutorial completed / skipped + time                                                                                              | tutorial             |
-| `motion-eye:settings`                             | `version: 1`      | settings (below)                                                                                                                 | settings             |
-| `motion-eye:data-epoch`                           | `version: 1`      | coordination marker: clear counters per scope (`classic`, `practice`) — no player data (§8)                                      | kept by every clear  |
-| `motion-eye:write-seq`                            | integer           | coordination marker: mirror of the cross-tab write sequence — no player data (§8)                                                | kept by every clear  |
-| IndexedDB `motion-eye-coordination` › `seq`       | one integer       | authoritative write sequence number (§8); the only IndexedDB use — no player data                                                | not managed here     |
-| cookie `motion-eye-locale`                        | —                 | interface language (existing Phase 2B policy)                                                                                    | not managed here     |
+| `motion-eye:data-epoch`                           | `version: 2`      | per-scope tokens (`classic`, `practice`) replaced by every clear — no player data (§8)                                           | replaced by a clear  |
+| `motion-eye:migration`                            | `version: 1`      | one-time migration marker (`docs/INDEXEDDB_MIGRATION.md`) — no player data                                                       | kept                 |
+
+Preferences (`localStorage`):
+
+| Key                          | Schema       | Content                              | Scope (clear action) |
+| ---------------------------- | ------------ | ------------------------------------ | -------------------- |
+| `motion-eye:practice:config` | `version: 1` | last practice setup                  | practice             |
+| `motion-eye:tutorial`        | `version: 1` | tutorial completed / skipped + time  | tutorial             |
+| `motion-eye:settings`        | `version: 1` | settings (below)                     | settings             |
+| cookie `motion-eye-locale`   | —            | interface language (Phase 2B policy) | not managed here     |
+
+Legacy `localStorage` copies of the game documents (and the obsolete `motion-eye:write-seq` key) are
+imported once and then removed (`docs/INDEXEDDB_MIGRATION.md`); a copy that could not be removed is
+never imported again and is removed by the matching clear action. The obsolete IndexedDB database
+`motion-eye-coordination` is deleted after the migration.
 
 Backup keys (Review P2-03, `backup-key.ts`): `<prefix><timestamp>:<id>` with a random id
 (`crypto.randomUUID`, injectable in tests); an existing key is never reused or overwritten — if no free
 key can be produced the recovery is refused (`backup-failed`) and the original stays untouched. The
 prefixes are unchanged, so legacy `<prefix><timestamp>` backups are still owned and cleared. This does
-not address concurrent writes from several tabs (TD-01).
+not by itself address concurrent writes from several tabs — see §8 (one transaction per mutation).
 
 The registry lives in `src/features/data/local-data.ts` (`OWNED_KEYS`). Only exact keys and the listed
 backup prefixes are ever touched; `localStorage.clear()` is never used; keys of other apps on the same
@@ -134,6 +149,9 @@ under the storage lock (§8); if another tab holds the lock past the timeout the
 | Reset settings            | `motion-eye:settings`                                                                          | all records, practice, tutorial; language cookie |
 | Clear all Motion Eye data | every owned key above, backups included                                                        | other apps' keys; language cookie                |
 
+Game documents are removed in one IndexedDB transaction that also replaces the scope's epoch token
+(§8); preferences are removed from localStorage; Clear All reports each scope separately.
+
 Every action has a confirmation dialog that lists exactly what is removed, states that it cannot be
 undone (data actions) and offers "Export game data first". The practice scope is one unit (history,
 its backups and the setup); there is no history-only action. Clearing it also forgets the in-memory
@@ -208,51 +226,56 @@ player clears Classic data. Profile shows "may be incomplete" for incomplete not
 career stats lost" otherwise — never low-level details. Recovery is idempotent: reads never write, a
 second read finds nothing new, a reload sees the same state.
 
-## 8. Cross-tab coordination (Phase 2D-1, TD-01)
+## 8. Cross-tab consistency (Phase 2D-1 review, ADR-001 — replaces the Phase 2D-1 lock design)
 
-**Problem.** Every mutation is read → validate / recover → modify → write on `localStorage`. Two tabs
-doing it at the same time could both read 100 runs and both write 101: one run (and its lifetime stats)
-lost. Reproduced in E2E C-0 (unlocked read-modify-write in two tabs loses runs).
+**Problem.** Every mutation is read → validate / recover → modify → write. Two tabs doing it at the
+same time could both read 100 runs and both write 101 (TD-01). The Phase 2D-1 design (Web Lock +
+IndexedDB write sequence + localStorage mirror + localStorage epochs) could not make the data and its
+coordination metadata commit together (review P1-01…P1-03, reproduced in
+`docs/PHASE_2D1_REVIEW_FIXES.md`). It was replaced.
 
-**Lock.** Classic save (incl. recovery), practice save, every scoped clear, the settings merge and the
-export snapshot run as one **synchronous** critical section inside the exclusive same-origin Web Lock
-`motion-eye:storage` (`storage-lock.ts`). The whole read-validate-modify-write is inside — not only
-`setItem`. The critical section never awaits, so it can never take a second lock: no nested locks, no
-deadlock. A lock not granted within 5 s is aborted: `lock-timeout`, nothing written, never "saved".
+**One transaction per mutation.** Every save (Classic incl. recovery and backups, practice) and every
+clear is ONE IndexedDB readwrite transaction (`local-db.ts` / `local-db-repository.ts`): all documents
+are read, the unchanged Schema V2 repository runs on that in-memory view, the changed documents are
+written in the same transaction. **Success is reported only on the transaction's `complete` event**; an
+abort, a failed request, quota or a timeout means nothing was written. IndexedDB serialises overlapping
+readwrite transactions across tabs and each sees the last committed state — no lock, sequence, mirror
+or polling.
 
-**Freshness.** A lock gives exclusion but not freshness: a tab can still read its process's stale copy
-of `localStorage` (E2E C-0b measures back-to-back saves under the bare lock; runs are lost — see `TEST_REPORT.md`). Inside the lock the tab waits
-until its `motion-eye:write-seq` mirror has reached the authoritative number kept in IndexedDB
-(`write-sequence.ts`, max 2 s, else the operation fails without writing); after writing it bumps both.
-IndexedDB holds this one number only — no player data, no migration.
+**Clear vs pending save (data epochs).** The epoch document holds a random token per scope. A run reads
+its scope's token in a transaction when it **starts** (its save ticket, bound to its session id). A
+clear replaces the token AND deletes the scope's documents in one transaction. A save writes only if
+the token still equals its ticket (`cleared` otherwise). Missing document = `initial`; invalid document
+= no tickets, saves refused (`corrupted`) until a clear rewrites it. A ticket is never refreshed on
+retry. Product rule (unchanged): **a clear wins over every run that started before it.**
 
-**Clear vs pending save (data epochs).** A run captures the epoch of its scope (`classic` / `practice`)
-when it **starts**. A clear bumps the epoch first (inside the lock), then removes the keys. A save whose
-captured epoch is older is refused (`cleared`): runs that were already going on — in any tab — when the
-player confirmed a clear never write the cleared records or lifetime stats back. Runs started after the
-clear save normally. Product rule: **a clear wins over every run that started before it.** Settings
-reset vs a concurrent settings change: the change merges only its own fields into the latest stored
-value, so a reset in another tab is not undone except for the field that was explicitly changed later.
+**Clear All** spans IndexedDB (game documents) and localStorage (preferences). The database part runs
+first in one transaction; preferences are removed only for scopes whose database part succeeded; each
+scope is reported `cleared` / `failed` and the UI shows a partial clear. There is no cross-storage
+atomicity.
 
-**Async save lifecycle.** The final result is locked before feedback (unchanged). Saving is now
-asynchronous: `pending` → `saved` / `duplicate` / `failed(reason)` / `skipped-debug`. The result
-screen shows "saving…" and stays fully usable; a new personal best is shown as confirmed only after a
-`saved` outcome. Restarting never cancels a pending save of the finished run; an old run's outcome
-never updates the new run's screen. The same session can be counted at most once (session ledger).
-Limit: if the tab is closed, reloaded or killed while a save is still pending (normally milliseconds),
-the browser may stop it — completion before closing **cannot be guaranteed**.
+**Async save lifecycle.** `pending` → `saved` / `duplicate` / `failed(reason)` / `skipped-debug`. The
+result is locked before feedback and shown at once; a new personal best is confirmed only after
+`saved`. Reasons: `unavailable`, `quota-exceeded`, `write-failed`, `timeout` (aborted, nothing written),
+`uncertain` (could not be aborted; may have committed — a retry is a duplicate), `cleared`,
+`invalid-ticket`, plus the repository reasons. Bounds: open 5 s, transaction 5 s (+1 s grace for
+`uncertain`). Restarting never cancels a pending save; closing the tab may (cannot be guaranteed).
 
-**Reads.** `RecordRepository.snapshot()` reads, parses, validates and evaluates recovery once and
-derives records, lifetime stats, ruleset bests and health from that one payload (Profile, History, Home
-summary, export). Reads never write. Unknown newer schema versions stay protected.
+**Reads.** One readonly transaction per refresh (`local-data-store.ts`): `loading` / `ready` /
+`unavailable`. Pages never show "no records" while loading or when the database cannot be read.
+`snapshot()` still derives everything from one payload. Export: Classic + practice from one readonly
+transaction, settings from localStorage (not one cross-storage atomic snapshot); database unreadable ⇒
+export fails.
 
-**Cross-tab views.** Settings and the practice setup reload on the `storage` event and on the same-tab
-`motion-eye:data-changed` event (one listener each, no write-back, no loop). A practice config key that
-is missing in readable storage means the default — the in-memory copy is used only when storage cannot
-be read. A settings change from another tab never alters a running game (stage size, speed or target).
+**Notifications.** After a commit: same-tab `motion-eye:data-changed` event + `BroadcastChannel`
+`motion-eye:data` (scopes only, no data). Receivers re-read; the newest read wins (generation counter).
+Fallback: `storage` events, focus and visibilitychange. No write-back, no loop.
 
-**Degradation.** Without `navigator.locks` (insecure context such as a plain-http LAN address, or an
-old browser) operations run uncoordinated: atomic within the tab, but two tabs are not coordinated
-(residual TD-01 risk, `RELEASE_RISK_REGISTER.md` RR-02). Without IndexedDB the lock still serialises
-writers but a stale view remains possible. The capability probe of the cross-browser smoke suite found
-Web Locks and IndexedDB in Chromium, Firefox and WebKit (automated engines, not real devices).
+**Preferences.** Settings merge the changed fields into the stored value synchronously (a stale tab
+never overwrites another field). The practice setup coalesces writes (300 ms), flushes on start / page
+hide / unmount, and drops a pending write when a clear or another tab changes the setup.
+
+**Degradation.** IndexedDB unavailable / blocked: the game is playable, the result says it could not be
+saved, Profile / History say records cannot be read; nothing is written to localStorage instead. Web
+Locks are no longer required. Evidence: unit fault injection (fake-indexeddb) and real-engine multi-tab
+tests (Chromium locally; Chromium, Firefox, WebKit in CI) — `docs/TEST_REPORT.md`.

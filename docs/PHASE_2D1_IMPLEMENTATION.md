@@ -8,28 +8,33 @@ change was made; findings are hypotheses for 2D-2.
 Evidence labels used below: **Implemented** · **Tested (automated)** · **Simulated** · **Human-validated**
 · **Real-device-validated** · **Pending decision** · **NOT RUN**.
 
-| Area                                                                        | State                                               | Where                                                                                                   |
-| --------------------------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| TD-01 cross-tab coordination (lock, freshness, epochs)                      | Implemented · Tested (unit + multi-tab E2E)         | `LOCAL_DATA_SPEC.md` §8, `storage-lock.ts`, `write-sequence.ts`, `data-epoch.ts`, `concurrency.spec.ts` |
-| Async save lifecycle (pending / saved / duplicate / failed / skipped-debug) | Implemented · Tested                                | `game-controller.ts`, `game-result.tsx`, `async-save` unit tests, E2E C-14                              |
-| Clear vs pending save                                                       | Implemented · Tested                                | data epochs, E2E C-6                                                                                    |
-| Repository snapshot                                                         | Implemented · Tested                                | `RecordRepository.snapshot()`                                                                           |
-| Export historical completeness                                              | Implemented · Tested                                | `historicalDataStatus`, `recovery`; Settings message                                                    |
-| Cross-tab practice config / settings                                        | Implemented · Tested                                | E2E C-8, C-8b, C-9                                                                                      |
-| Flaky stage-box test                                                        | Fixed · Tested (20 × normal, 20 × CPU load)         | `phase-2b.spec.ts` 21–22, `TEST_REPORT.md`                                                              |
-| Cross-browser smoke                                                         | Tested (automated engines + emulation)              | `tests/smoke`, CI job "Cross-browser smoke"                                                             |
-| Frame-schedule simulation 30–240 Hz                                         | Tested (algorithm, fake scheduler)                  | `frame-schedule.test.ts`                                                                                |
-| Motion calibration                                                          | Tested (Chromium measurement)                       | `motion-calibration.spec.ts`, `GAME_BALANCE_ANALYSIS.md` §1                                             |
-| GBS v0.1 balance analysis                                                   | Simulated (hypothetical players)                    | `GAME_BALANCE_ANALYSIS.md`, `docs/analysis/`                                                            |
-| Human playtest kit                                                          | Implemented (guide + tool) · NOT RUN                | `HUMAN_PLAYTEST_GUIDE.md`                                                                               |
-| QA session export                                                           | Implemented · Tested                                | `features/qa/*`, E2E QA-1 / QA-2                                                                        |
-| Real-device matrix                                                          | Prepared · **NOT RUN**                              | `REAL_DEVICE_QA.md`                                                                                     |
-| Accessibility                                                               | Tested (axe, keyboard E2E) · screen readers NOT RUN | existing axe suites, `REAL_DEVICE_QA.md` RD-20                                                          |
-| Visual acceptance index                                                     | Prepared · approval **Pending decision**            | `VISUAL_ACCEPTANCE_INDEX.md`                                                                            |
-| Performance audit                                                           | Tested (lab, one machine)                           | `PERFORMANCE_REPORT.md`                                                                                 |
-| Release risk register                                                       | Prepared                                            | `RELEASE_RISK_REGISTER.md`                                                                              |
+| Area                                                                                         | State                                                                        | Where                                                                                                                                    |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| TD-01 cross-tab consistency — **replaced in the review by ADR-001** (IndexedDB transactions) | Implemented · Tested (unit fault injection + multi-tab E2E, 3 engines in CI) | `adr/ADR-001-local-storage-architecture.md`, `PHASE_2D1_REVIEW_FIXES.md`, `local-db.ts`, `concurrency.spec.ts`, `data-integrity.spec.ts` |
+| Async save lifecycle (pending / saved / duplicate / failed / skipped-debug)                  | Implemented · Tested                                                         | `game-controller.ts`, `game-result.tsx`, `async-save` unit tests, E2E C-14                                                               |
+| Clear vs pending save                                                                        | Implemented · Tested                                                         | data epochs, E2E C-6                                                                                                                     |
+| Repository snapshot                                                                          | Implemented · Tested                                                         | `RecordRepository.snapshot()`                                                                                                            |
+| Export historical completeness                                                               | Implemented · Tested                                                         | `historicalDataStatus`, `recovery`; Settings message                                                                                     |
+| Cross-tab practice config / settings                                                         | Implemented · Tested                                                         | E2E C-8, C-8b, C-9                                                                                                                       |
+| Flaky stage-box test                                                                         | Fixed · Tested (20 × normal, 20 × CPU load)                                  | `phase-2b.spec.ts` 21–22, `TEST_REPORT.md`                                                                                               |
+| Cross-browser smoke                                                                          | Tested (automated engines + emulation)                                       | `tests/smoke`, CI job "Cross-browser smoke"                                                                                              |
+| Frame-schedule simulation 30–240 Hz                                                          | Tested (algorithm, fake scheduler)                                           | `frame-schedule.test.ts`                                                                                                                 |
+| Motion calibration                                                                           | Tested (Chromium measurement)                                                | `motion-calibration.spec.ts`, `GAME_BALANCE_ANALYSIS.md` §1                                                                              |
+| GBS v0.1 balance analysis                                                                    | Simulated (hypothetical players)                                             | `GAME_BALANCE_ANALYSIS.md`, `docs/analysis/`                                                                                             |
+| Human playtest kit                                                                           | Implemented (guide + tool) · NOT RUN                                         | `HUMAN_PLAYTEST_GUIDE.md`                                                                                                                |
+| QA session export                                                                            | Implemented · Tested                                                         | `features/qa/*`, E2E QA-1 / QA-2                                                                                                         |
+| Real-device matrix                                                                           | Prepared · **NOT RUN**                                                       | `REAL_DEVICE_QA.md`                                                                                                                      |
+| Accessibility                                                                                | Tested (axe, keyboard E2E) · screen readers NOT RUN                          | existing axe suites, `REAL_DEVICE_QA.md` RD-20                                                                                           |
+| Visual acceptance index                                                                      | Prepared · approval **Pending decision**                                     | `VISUAL_ACCEPTANCE_INDEX.md`                                                                                                             |
+| Performance audit                                                                            | Tested (lab, one machine)                                                    | `PERFORMANCE_REPORT.md`                                                                                                                  |
+| Release risk register                                                                        | Prepared                                                                     | `RELEASE_RISK_REGISTER.md`                                                                                                               |
 
 ## 1. Storage concurrency (TD-01)
+
+> **Superseded by the Phase 2D-1 review.** The lock + write-sequence design below failed open under
+> commit failures (review P1-01…P1-03) and was replaced by IndexedDB as the single authoritative store
+> with one transaction per mutation — see `adr/ADR-001-local-storage-architecture.md` and
+> `PHASE_2D1_REVIEW_FIXES.md`. The text below is kept as the record of the original evaluation.
 
 Evaluation before implementing:
 
@@ -53,14 +58,17 @@ section (no nested lock → no deadlock); bounded wait (5 s lock, 2 s freshness)
 `not-saved → pending → saved | duplicate | failed(reason) | skipped-debug`. The immutable result is
 shown at once; "saving…" while pending; personal best confirmed only after `saved`; restart never
 cancels a pending save; an older session's outcome never updates a newer screen; debug sessions never
-write. Closing / reloading the tab while a save is pending may lose that save — not guaranteed.
+write. Closing / reloading the tab while a save is pending may lose that save — not guaranteed (the
+browser discards the uncommitted transaction: never half-written). Review additions: `timeout`,
+`uncertain`, `write-failed`, `invalid-ticket`; the ticket is read in a transaction at run start.
 
 ## 3. Snapshots and export
 
 `snapshot()` = one read / parse / validation / recovery evaluation; Profile, History, Home summary and
 export derive everything from it; reads never write. Export adds `historicalDataStatus`
-(`complete` / `possibly-incomplete` / `unknown`) next to `completeness`, a recovery summary, and runs
-under the lock (`busy` if a writer holds it too long). Still a local, unverified game-data export — no
+(`complete` / `possibly-incomplete` / `unknown`) next to `completeness` and a recovery summary. Since
+the review: Classic + practice come from one readonly IndexedDB transaction; unreadable records ⇒ the
+export fails. Still a local, unverified game-data export — no
 import, no backups or raw payloads.
 
 ## 4. QA tooling

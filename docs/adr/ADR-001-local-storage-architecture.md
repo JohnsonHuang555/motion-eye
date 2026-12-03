@@ -84,7 +84,7 @@ the documents loaded inside the transaction, and the transaction writes back exa
 | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | IndexedDB missing / `open()` throws                       | `unsupported` / `open-failed`: game playable, result "could not be saved", Profile "cannot read"                                               |
 | Open blocked (older connection in another tab)            | waits up to the open timeout, then `open-blocked`; connections close on `versionchange`                                                        |
-| Read / write request error, quota exceeded                | transaction aborts → `tx-failed` / `quota-exceeded`; nothing written                                                                           |
+| Read / write request error, quota exceeded                | transaction aborts → `read-failed` / `tx-failed` / `quota-exceeded`; nothing written                                                           |
 | Transaction aborted (incl. request succeeded, then abort) | `tx-aborted`; nothing written; success only on `complete`                                                                                      |
 | Transaction exceeds its timeout                           | `abort()` is called → `timeout` (nothing written); if abort is no longer possible the result is `uncertain` until `complete` / `abort` arrives |
 | Tab closed during a transaction                           | browser discards the uncommitted transaction; the next save works normally                                                                     |

@@ -49,7 +49,7 @@ raise your level, with progressively harder challenges. _Not a medical vision te
 - Development-only Game Debug Panel (excluded from production bundles).
 - Practice mode on the same engine (Mode Policy), never written to Classic records — see
   `docs/PRACTICE_MODE_SPEC.md`. Local data keys, export format, clearing and recovery —
-  `docs/LOCAL_DATA_SPEC.md`. Competitive integrity plan — `docs/ANTI_CHEAT_SPEC.md`.
+  `docs/LOCAL_DATA_SPEC.md` (storage architecture: `docs/adr/ADR-001-local-storage-architecture.md`). Competitive integrity plan — `docs/ANTI_CHEAT_SPEC.md`.
 
 ## Docker development (recommended — no Node.js or pnpm on the host)
 
@@ -137,8 +137,10 @@ Rules for AI agents: [CLAUDE.md](CLAUDE.md).
 - Full E2E runs on Chromium; a risk-based smoke suite runs on Chromium, Firefox, WebKit and mobile
   emulation in CI. Playwright engines and emulation are not real devices — real iOS / Android tests are
   NOT RUN ([docs/REAL_DEVICE_QA.md](docs/REAL_DEVICE_QA.md)).
-- Cross-tab saves are coordinated with Web Locks; browsers without Web Locks / IndexedDB (e.g. a
-  plain-http LAN address) are not coordinated ([docs/LOCAL_DATA_SPEC.md](docs/LOCAL_DATA_SPEC.md) §8).
+- Game records live in the browser's IndexedDB; every save / clear is one transaction, so tabs never
+  overwrite each other ([ADR-001](docs/adr/ADR-001-local-storage-architecture.md)). Data from older
+  versions (localStorage) is migrated once ([docs/INDEXEDDB_MIGRATION.md](docs/INDEXEDDB_MIGRATION.md)).
+  Without IndexedDB the game is playable but results are not saved.
 - Visual regression is capture-only until the screenshots are design-approved (TD-05).
 - See [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - All balance numbers are unvalidated initial values (GBS v0.1); the simulation in

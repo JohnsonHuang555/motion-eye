@@ -14,3 +14,23 @@
 
 Rules for every phase: work on a feature branch, ship with test evidence, keep GBS changes versioned,
 do not start the next phase's features early.
+
+Phase 2D-1 review (ADR-001): game records moved to a transactional IndexedDB store; see
+`docs/PHASE_2D1_REVIEW_FIXES.md`. No product scope change.
+
+## Future Product Proposal
+
+> **Status: Proposed — Requires Product Validation.** Ideas only. Nothing here is designed, balanced or
+> implemented; each item needs written rules (`GAME_BALANCE.md`), product validation and its own phase
+> before any work starts. Motion Eye is a game: these proposals make **no medical, therapeutic or
+> vision-improvement claims**. The phases above are unchanged.
+
+| Proposal                 | Idea (one line)                                                                        | Status                      |
+| ------------------------ | -------------------------------------------------------------------------------------- | --------------------------- |
+| **4A** Gap Rush          | Identify the gap direction of a moving C-ring (Landolt-style symbol) instead of digits | Proposed — needs validation |
+| **4A** Single Digit Rush | Many fast single-digit targets in a row                                                | Proposed — needs validation |
+| **4B** Adaptive Training | Practice difficulty that follows the player's recent results                           | Proposed — needs validation |
+| **4C** Daily Training    | A short daily practice set (local, no accounts)                                        | Proposed — needs validation |
+| **4C** Visual Progress   | Progress views over time built on the existing local history                           | Proposed — needs validation |
+| Future: Curve Tracker    | Targets moving on curved paths (relates to Phase 7 "curved motion")                    | Proposed — needs validation |
+| Future: Multi-object     | Track several moving targets at once (relates to Phase 7 "multiple targets")           | Proposed — needs validation |

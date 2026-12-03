@@ -118,8 +118,29 @@ Approval status values: **Candidate** (not reviewed) · Approved (PO, with date)
 | mobile-practice-result                | 390×1108 (full page) | zh-TW  | `phase-2c-review/mobile-practice-result.png`                | 10 Practice setup   | Candidate |
 | mobile-profile-recovery-notice        | 390×844              | zh-TW  | `phase-2c-review/mobile-profile-recovery-notice.png`        | 16 Profile          | Candidate |
 
+## Phase 2D-1 review (`docs/screenshots/phase-2d1-review/`, 14)
+
+Storage states after ADR-001 (`pnpm screenshots:2d1-review`); faults injected per isolated context.
+
+| Page / state                                | Viewport (≈ CSS px) | Locale | Path                                                              | Prototype reference | Approval  |
+| ------------------------------------------- | ------------------- | ------ | ----------------------------------------------------------------- | ------------------- | --------- |
+| result saving…                              | 1440×900            | zh-TW  | `phase-2d1-review/desktop-result-saving.png`                      | 09 Game Result      | Candidate |
+| result save failed (write rolled back)      | 390×844             | zh-TW  | `phase-2d1-review/mobile-result-save-failed.png`                  | 09 Game Result      | Candidate |
+| result storage unavailable                  | 390×844             | zh-TW  | `phase-2d1-review/mobile-result-storage-unavailable.png`          | 09 Game Result      | Candidate |
+| result cleared during the run               | 1440×900            | zh-TW  | `phase-2d1-review/desktop-result-session-cleared.png`             | 09 Game Result      | Candidate |
+| result save uncertain                       | 390×844             | en     | `phase-2d1-review/mobile-result-uncertain-en.png`                 | 09 Game Result      | Candidate |
+| profile loading                             | 1440×900            | zh-TW  | `phase-2d1-review/desktop-profile-loading.png`                    | — (no prototype)    | Candidate |
+| profile records unavailable                 | 1440×900            | zh-TW  | `phase-2d1-review/desktop-profile-unavailable.png`                | — (no prototype)    | Candidate |
+| home records unavailable                    | 1440×900            | zh-TW  | `phase-2d1-review/desktop-home-records-unavailable.png`           | 01 Home             | Candidate |
+| history migration failed                    | 390×844             | zh-TW  | `phase-2d1-review/mobile-history-migration-failed.png`            | — (no prototype)    | Candidate |
+| profile recovery notice                     | 1440×900            | zh-TW  | `phase-2d1-review/desktop-profile-recovery-notice.png`            | — (no prototype)    | Candidate |
+| settings partial clear                      | 1440×900            | zh-TW  | `phase-2d1-review/desktop-settings-partial-clear.png`             | — (no prototype)    | Candidate |
+| settings clear failed                       | 390×844             | zh-TW  | `phase-2d1-review/mobile-settings-clear-failed.png`               | — (no prototype)    | Candidate |
+| settings export failed (records unreadable) | 1440×900            | zh-TW  | `phase-2d1-review/desktop-settings-export-failed-unavailable.png` | — (no prototype)    | Candidate |
+| settings export partial                     | 1440×900            | en     | `phase-2d1-review/desktop-settings-export-partial-en.png`         | — (no prototype)    | Candidate |
+
 ## Earlier Phase 2A captures
 
 `docs/screenshots/*.png` (6, root) document the Phase 2A prototype integration and are superseded by the sets above; not candidates.
 
-Total candidates: 88. Approval decisions are recorded here by the product owner (Phase 2D-3).
+Total candidates: 102. Approval decisions are recorded here by the product owner (Phase 2D-3).
