@@ -29,3 +29,21 @@ if (typeof window !== 'undefined') {
     w.__reducedMotion = false;
   });
 }
+
+// Phase 2D-1 review (ADR-001): game data lives in IndexedDB. Every test starts with an empty in-memory
+// IndexedDB (fake-indexeddb — a spec implementation, NOT a browser; real engines are covered by the
+// multi-tab E2E) and fresh shared caches. localStorage data seeded by a test is migrated on first open,
+// exactly like legacy data in the browser.
+import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import { beforeEach } from 'vitest';
+import { resetAppLocalDbForTests } from '@/features/game/infrastructure/storage/local-db-repository';
+import { resetLocalDataStoreForTests } from '@/features/data/local-data-store';
+import { resetDataChannelForTests } from '@/features/data/data-events';
+
+beforeEach(() => {
+  resetAppLocalDbForTests();
+  resetLocalDataStoreForTests();
+  resetDataChannelForTests();
+  globalThis.indexedDB = new IDBFactory();
+});
