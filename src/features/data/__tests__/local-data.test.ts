@@ -17,7 +17,6 @@ import {
   resetPracticeMemoryConfig,
 } from '@/features/game/infrastructure/storage/practice-repository';
 import { TUTORIAL_KEY } from '@/features/onboarding/tutorial-progress';
-import { DATA_EPOCH_KEY } from '@/features/game/infrastructure/storage/data-epoch';
 import {
   DEFAULT_SETTINGS,
   readSettings,
@@ -236,10 +235,9 @@ describe('Local data clearing', () => {
     const r = clearLocalData([scope], () => s);
     expect(r.ok).toBe(true);
     expect([...r.removed].sort()).toEqual([...gone].sort());
-    // Phase 2D-1: clearing records / practice leaves the data-epoch coordination marker.
-    const marker = scope === 'classic' || scope === 'practice' ? [DATA_EPOCH_KEY] : [];
+    // ADR-001: the data epoch lives in IndexedDB; the localStorage clear leaves no marker behind.
     expect([...s.data.keys()].sort()).toEqual(
-      [...before.filter((k) => !gone.includes(k as never)), ...marker].sort(),
+      before.filter((k) => !gone.includes(k as never)).sort(),
     );
     expect(s.getItem('other-app:token')).toBe('keep-me');
   });
@@ -248,12 +246,8 @@ describe('Local data clearing', () => {
     const s = fullStore();
     const r = clearLocalData(['classic', 'practice', 'tutorial', 'settings'], () => s);
     expect(r.ok).toBe(true);
-    // only foreign keys + the data-epoch coordination marker (not player data) remain
-    expect([...s.data.keys()].sort()).toEqual([
-      DATA_EPOCH_KEY,
-      'motion-eyeball',
-      'other-app:token',
-    ]);
+    // only foreign keys remain
+    expect([...s.data.keys()].sort()).toEqual(['motion-eyeball', 'other-app:token']);
   });
 
   it('resetting settings keeps records, practice history and tutorial progress', () => {

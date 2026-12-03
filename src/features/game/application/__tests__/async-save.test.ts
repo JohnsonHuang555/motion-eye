@@ -1,5 +1,5 @@
 /**
- * Phase 2D-1 — asynchronous save lifecycle (TD-01: saves wait for the cross-tab storage lock).
+ * Phase 2D-1 (+ review, ADR-001) — asynchronous save lifecycle: saves are IndexedDB transactions.
  * The result is locked by the engine before any save; the result screen never waits for storage; only
  * the current session's outcome is shown; a restart never cancels a pending save; a personal best is
  * shown as updated only after a confirmed save.
@@ -12,6 +12,17 @@ import { feedbackEffects } from '../../hooks/use-feedback-effects';
 import { buildResultModel } from '../../presentation/result-model';
 import { createRig } from '../../testing/test-rig';
 import type { GameSnapshot } from '../game-controller';
+import { FullMemoryStorage } from '@/testing/full-storage';
+import {
+  classicSink,
+  createAppLocalDb,
+  createGameDataStore,
+} from '../../infrastructure/storage/local-db-repository';
+import {
+  freshEngine,
+  payload,
+  rawDocuments,
+} from '../../infrastructure/__tests__/storage-fixtures';
 
 function deferred<T>() {
   let resolve!: (v: T) => void;
@@ -100,7 +111,7 @@ describe('async Classic save', () => {
       rig.start({ startLives: 1 });
       await loseOneLife(rig);
       rig.clock.advance(FEEDBACK_MS);
-      if (fail === 'outcome') calls[0]!.d.resolve({ status: 'failed', error: 'lock-timeout' });
+      if (fail === 'outcome') calls[0]!.d.resolve({ status: 'failed', error: 'timeout' });
       if (fail === 'reject') calls[0]!.d.reject(new Error('x'));
       await rig.controller.saveSettled;
       await rig.flush();
@@ -108,7 +119,7 @@ describe('async Classic save', () => {
       expect(rig.snap().result).not.toBeNull();
       expect(rig.snap().save).toEqual({
         status: 'failed',
-        error: fail === 'outcome' ? 'lock-timeout' : 'unknown',
+        error: fail === 'outcome' ? 'timeout' : 'unknown',
       });
     }
   });
@@ -122,6 +133,22 @@ describe('async Classic save', () => {
     expect(rig.snap().save).toEqual({ status: 'skipped-debug' });
     expect(sink.save).not.toHaveBeenCalled();
     expect(sink.openTicket).not.toHaveBeenCalled();
+  });
+
+  it('the ticket may be a promise (read at run start); a rejected ticket never breaks the run', async () => {
+    const { sink, calls } = asyncSink();
+    const t = deferred<unknown>();
+    sink.openTicket.mockImplementationOnce(() => t.promise as never);
+    const rig = createRig({ repository: sink });
+    rig.start({ startLives: 1 });
+    t.reject(new Error('db unavailable'));
+    await loseOneLife(rig);
+    rig.clock.advance(FEEDBACK_MS);
+    expect(rig.snap().phase).toBe('GAME_OVER');
+    expect(calls[0]!.ticket).toBe(t.promise); // handed over as is; the sink refuses it (invalid-ticket)
+    calls[0]!.d.resolve({ status: 'failed', error: 'invalid-ticket' });
+    await rig.controller.saveSettled;
+    expect(rig.snap().save).toEqual({ status: 'failed', error: 'invalid-ticket' });
   });
 
   it('game over while another save is pending: each session keeps its own outcome', async () => {
@@ -163,6 +190,14 @@ describe('async Classic save', () => {
 
 describe('personal best only after a confirmed save', () => {
   const result = { finalScore: 900, isDebug: false } as GameResult;
+  it('result model: every failure (timeout / uncertain / cleared / write-failed) → never a new best', () => {
+    for (const error of ['timeout', 'uncertain', 'cleared', 'write-failed', 'unavailable'] as const)
+      expect(buildResultModel(result, [], 500, { status: 'failed', error }).best).toMatchObject({
+        kind: 'new-best-unsaved',
+        reason: 'failed',
+      });
+  });
+
   it('result model: pending → "not updated yet" (pending), saved → new best', () => {
     expect(buildResultModel(result, [], 500, { status: 'pending' }).best).toMatchObject({
       kind: 'new-best-unsaved',
@@ -181,11 +216,61 @@ describe('personal best only after a confirmed save', () => {
     const failed = {
       ...base,
       phase: 'GAME_OVER',
-      save: { status: 'failed', error: 'lock-timeout' },
+      save: { status: 'failed', error: 'uncertain' },
     } as GameSnapshot;
     expect(feedbackEffects(playing, pending, 500).sounds).toEqual([]);
     expect(feedbackEffects(pending, saved, 500).sounds).toEqual(['newBest']);
     expect(feedbackEffects(pending, failed, 500).sounds).toEqual(['gameOver']);
     expect(feedbackEffects(playing, saved, 500).sounds).toEqual(['newBest']); // sync sinks
+  });
+});
+
+describe('controller + real transactional store (fake-indexeddb engine)', () => {
+  async function storeOn(engine: IDBFactory | null) {
+    const db = createAppLocalDb({
+      getIndexedDB: () => engine,
+      getLegacyStorage: () => new FullMemoryStorage(),
+    });
+    return createGameDataStore({ db, notify: () => undefined });
+  }
+
+  it('a clear committed during the run: the result is shown, the save is refused, nothing written', async () => {
+    const engine = freshEngine();
+    const store = await storeOn(engine);
+    const rig = createRig({ repository: classicSink(store) });
+    rig.start({ startLives: 1 });
+    await rig.flush();
+    expect((await store.clearScopes(['classic'])).ok).toBe(true); // e.g. another tab's Clear All
+    await loseOneLife(rig);
+    rig.clock.advance(FEEDBACK_MS);
+    expect(rig.snap().phase).toBe('GAME_OVER');
+    expect(rig.snap().result).not.toBeNull();
+    await rig.controller.saveSettled;
+    expect(rig.snap().save).toEqual({ status: 'failed', error: 'cleared' });
+    expect(payload(await rawDocuments(engine))).toBeNull();
+  });
+
+  it('IndexedDB unavailable: the run plays to the end, the result is shown, "not saved"', async () => {
+    const rig = createRig({ repository: classicSink(await storeOn(null)) });
+    rig.start({ startLives: 1 });
+    await loseOneLife(rig);
+    rig.clock.advance(FEEDBACK_MS);
+    await rig.controller.saveSettled;
+    expect(rig.snap().phase).toBe('GAME_OVER');
+    expect(rig.snap().result).not.toBeNull();
+    expect(rig.snap().save).toEqual({ status: 'failed', error: 'invalid-ticket' });
+  });
+
+  it('a normal run is saved exactly once', async () => {
+    const engine = freshEngine();
+    const rig = createRig({ repository: classicSink(await storeOn(engine)) });
+    rig.start({ startLives: 1 });
+    await loseOneLife(rig);
+    rig.clock.advance(FEEDBACK_MS);
+    await rig.controller.saveSettled;
+    expect(rig.snap().save).toEqual({ status: 'saved' });
+    const p = payload(await rawDocuments(engine))!;
+    expect(p.records).toHaveLength(1);
+    expect(p.lifetimeStats.totalGames).toBe(1);
   });
 });

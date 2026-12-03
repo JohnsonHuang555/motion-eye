@@ -1,10 +1,10 @@
 /**
- * Phase 2D-1 — export historical completeness, coordinated clear / export, practice config across
+ * Phase 2D-1 (+ review, ADR-001) — export historical completeness, per-scope Clear All, export from one
+ * database snapshot, practice config across
  * tabs (key absent vs unreadable vs invalid).
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { DEFAULT_PRACTICE_CONFIG, validatePracticeConfig } from '@/features/game/domain/practice';
-import { DATA_EPOCH_KEY, readEpoch } from '@/features/game/infrastructure/storage/data-epoch';
 import {
   createLocalStorageRepository,
   STORAGE_KEY,
@@ -15,17 +15,22 @@ import {
   resetPracticeConfigMemory,
 } from '@/features/game/infrastructure/storage/practice-repository';
 import {
-  createStorageLock,
-  type LockManagerLike,
-} from '@/features/game/infrastructure/storage/storage-lock';
+  createAppLocalDb,
+  createGameDataStore,
+} from '@/features/game/infrastructure/storage/local-db-repository';
+import {
+  faultyEngine,
+  freshEngine,
+  rawDocuments,
+  type Faults,
+} from '@/features/game/infrastructure/__tests__/storage-fixtures';
 import type { GameRecord } from '@/features/game/domain/types';
 import { FullMemoryStorage } from '@/testing/full-storage';
-import {
-  buildExport,
-  buildExportCoordinated,
-  clearLocalDataCoordinated,
-  COORDINATION_KEYS,
-} from '../local-data';
+import { buildExport, buildExportCoordinated, clearLocalDataCoordinated } from '../local-data';
+import { TUTORIAL_KEY } from '@/features/onboarding/tutorial-progress';
+import { SETTINGS_KEY } from '@/features/settings/settings-model';
+import { DATA_EPOCH_KEY } from '@/features/game/infrastructure/storage/data-epoch';
+import { LEGACY_WRITE_SEQ_KEY } from '@/features/game/infrastructure/storage/local-db-repository';
 
 const rec = (i: number): GameRecord => ({
   sessionId: `r${i}`,
@@ -134,48 +139,136 @@ describe('export: historical data completeness', () => {
       scope: 'game-data-export',
     });
     expect(JSON.stringify(o.data)).not.toContain('secret');
-    for (const k of COORDINATION_KEYS) expect(JSON.stringify(o.data)).not.toContain(k);
+    for (const k of [DATA_EPOCH_KEY, LEGACY_WRITE_SEQ_KEY])
+      expect(JSON.stringify(o.data)).not.toContain(k);
   });
 });
 
-/** Lock manager that is always busy (another tab never releases). */
-const busy: LockManagerLike = {
-  request: (_n, o) =>
-    new Promise((_r, rej) =>
-      o.signal.addEventListener('abort', () => rej(new DOMException('a', 'AbortError'))),
-    ),
-};
+/** A game-data store on its own engine; `broken` = every transaction fails after opening. */
+async function storeOn(engine: IDBFactory, faults: Faults = {}) {
+  const live: Faults = {};
+  const db = createAppLocalDb({
+    getIndexedDB: () => faultyEngine(engine, live),
+    getLegacyStorage: () => null,
+  });
+  const store = createGameDataStore({ db, notify: () => undefined });
+  expect((await db.read(() => 1)).ok).toBe(true);
+  Object.assign(live, faults);
+  return store;
+}
 
-describe('coordinated clear / export', () => {
-  it('clear bumps the scope epochs first and keeps the coordination marker', async () => {
+describe('Clear All per scope (P1-03): database part and localStorage part reported separately', () => {
+  function local() {
     const s = new FullMemoryStorage();
-    createLocalStorageRepository({ getStorage: () => s }).save(rec(1));
-    const lock = createStorageLock({ getLocks: () => null, sequence: null });
+    s.setItem(SETTINGS_KEY, '{"soundEnabled":false}');
+    s.setItem(TUTORIAL_KEY, '{"done":true}');
+    s.setItem(PRACTICE_CONFIG_KEY, '{"v":1}');
+    s.setItem('other-app:token', 'keep');
+    return s;
+  }
+
+  it('success: every scope cleared, game documents gone, foreign keys kept', async () => {
+    const engine = freshEngine();
+    const store = await storeOn(engine);
+    await store.saveClassic(rec(1), store.openTicket('classic', 'r1'));
+    const s = local();
     const r = await clearLocalDataCoordinated(['classic', 'practice', 'tutorial', 'settings'], {
-      lock,
+      store,
       getStorage: () => s,
     });
-    expect(r.ok).toBe(true);
-    expect(readEpoch(s, 'classic')).toBe(1);
-    expect(readEpoch(s, 'practice')).toBe(1);
-    expect(s.getItem(STORAGE_KEY)).toBeNull();
-    expect([...s.data.keys()]).toEqual([DATA_EPOCH_KEY]);
+    expect(r).toMatchObject({
+      ok: true,
+      failed: [],
+      scopes: { classic: 'cleared', practice: 'cleared', tutorial: 'cleared', settings: 'cleared' },
+    });
+    expect((await rawDocuments(engine)).has(STORAGE_KEY)).toBe(false);
+    expect([...s.data.keys()]).toEqual(['other-app:token']);
   });
 
-  it('lock not granted → clear reports failure and removes nothing; export reports busy', async () => {
-    const s = new FullMemoryStorage();
-    createLocalStorageRepository({ getStorage: () => s }).save(rec(1));
-    const lock = createStorageLock({ getLocks: () => busy, timeoutMs: 20, sequence: null });
-    expect(await clearLocalDataCoordinated(['classic'], { lock, getStorage: () => s })).toEqual({
-      ok: false,
-      removed: [],
-      failed: ['lock-timeout'],
+  it('database clear fails: game scopes failed (data kept), preferences still cleared → partial', async () => {
+    const engine = freshEngine();
+    const healthy = await storeOn(engine);
+    await healthy.saveClassic(rec(1), healthy.openTicket('classic', 'r1'));
+    const before = await rawDocuments(engine);
+    const store = await storeOn(engine, { abortAfterWriteSuccess: true });
+    const s = local();
+    const r = await clearLocalDataCoordinated(['classic', 'practice', 'tutorial', 'settings'], {
+      store,
+      getStorage: () => s,
     });
-    expect(s.getItem(STORAGE_KEY)).not.toBeNull();
-    expect(await buildExportCoordinated({ lock, getStorage: () => s })).toEqual({
+    expect(r.ok).toBe(false);
+    expect(r.scopes).toEqual({
+      classic: 'failed',
+      practice: 'failed',
+      tutorial: 'cleared',
+      settings: 'cleared',
+    });
+    expect(await rawDocuments(engine)).toEqual(before); // nothing half-deleted
+    expect(s.getItem(PRACTICE_CONFIG_KEY)).toBe('{"v":1}'); // the practice scope is kept whole
+    expect(s.getItem(SETTINGS_KEY)).toBeNull();
+  });
+
+  it('localStorage unavailable: game data cleared, preferences reported failed (never "all cleared")', async () => {
+    const engine = freshEngine();
+    const store = await storeOn(engine);
+    await store.saveClassic(rec(1), store.openTicket('classic', 'r1'));
+    const r = await clearLocalDataCoordinated(['classic', 'practice', 'tutorial', 'settings'], {
+      store,
+      getStorage: () => null,
+    });
+    expect(r.scopes).toEqual({
+      classic: 'cleared',
+      practice: 'cleared',
+      tutorial: 'failed',
+      settings: 'failed',
+    });
+    expect([...r.failed].sort()).toEqual(['settings', 'tutorial']);
+    expect((await rawDocuments(engine)).has(STORAGE_KEY)).toBe(false);
+  });
+
+  it('a single preference key that cannot be removed fails only its own scope', async () => {
+    const engine = freshEngine();
+    const store = await storeOn(engine);
+    const s = local();
+    const stubborn = Object.assign(Object.create(s) as FullMemoryStorage, {
+      removeItem: (k: string) => {
+        if (k === TUTORIAL_KEY) throw new DOMException('denied', 'SecurityError');
+        s.removeItem(k);
+      },
+    });
+    stubborn.data = s.data;
+    const r = await clearLocalDataCoordinated(['classic', 'tutorial', 'settings'], {
+      store,
+      getStorage: () => stubborn,
+    });
+    expect(r.scopes).toEqual({ classic: 'cleared', tutorial: 'failed', settings: 'cleared' });
+  });
+});
+
+describe('export (one readonly transaction for Classic + practice)', () => {
+  it('database unreadable → failed (never an empty or settings-only "backup")', async () => {
+    const engine = freshEngine();
+    const store = await storeOn(engine, { readError: true });
+    expect(
+      await buildExportCoordinated({ store, getStorage: () => new FullMemoryStorage() }),
+    ).toEqual({
       status: 'failed',
-      issues: [{ block: 'storage', kind: 'busy' }],
+      issues: [{ block: 'storage', kind: 'unavailable' }],
     });
+  });
+
+  it('records from the database, settings from localStorage', async () => {
+    const engine = freshEngine();
+    const store = await storeOn(engine);
+    await store.saveClassic(rec(1), store.openTicket('classic', 'r1'));
+    const s = new FullMemoryStorage();
+    s.setItem(SETTINGS_KEY, JSON.stringify({ version: 1, soundEnabled: false }));
+    const out = await buildExportCoordinated({ store, getStorage: () => s });
+    expect(out.status).toBe('success');
+    if (out.status === 'success') {
+      expect(out.data.classic.records).toHaveLength(1);
+      expect(out.data.settings).toMatchObject({ soundEnabled: false });
+    }
   });
 });
 
