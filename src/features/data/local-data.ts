@@ -31,16 +31,13 @@ import {
 } from '@/features/game/infrastructure/storage/practice-repository';
 import type { GameRecord, LifetimeStats, RulesetBest } from '@/features/game/domain/types';
 import type { PracticeSummary } from '@/features/game/domain/practice-summary';
+import { DATA_EPOCH_KEY, type EpochScope } from '@/features/game/infrastructure/storage/data-epoch';
 import {
-  bumpEpochs,
-  DATA_EPOCH_KEY,
-  type EpochScope,
-} from '@/features/game/infrastructure/storage/data-epoch';
-import {
-  appStorageLock,
-  type StorageLock,
-} from '@/features/game/infrastructure/storage/storage-lock';
-import { WRITE_SEQ_KEY } from '@/features/game/infrastructure/storage/write-sequence';
+  createGameDataStore,
+  type GameDataStore,
+  LEGACY_WRITE_SEQ_KEY,
+} from '@/features/game/infrastructure/storage/local-db-repository';
+import { notifyDataChanged } from './data-events';
 import { TUTORIAL_KEY } from '@/features/onboarding/tutorial-progress';
 import {
   DEFAULT_SETTINGS,
@@ -49,12 +46,18 @@ import {
   type Settings,
 } from '@/features/settings/settings-model';
 
+export { DATA_CHANGED_EVENT, notifyDataChanged, subscribeDataChanged } from './data-events';
+
 export const EXPORT_SCHEMA_VERSION = 1;
-export const DATA_CHANGED_EVENT = 'motion-eye:data-changed';
 
 export type DataScope = 'classic' | 'practice' | 'tutorial' | 'settings';
 
-/** Every key Motion Eye writes, by scope. `prefix` entries match backup keys `<prefix><timestamp>`. */
+/**
+ * Every localStorage key Motion Eye owns, by scope. `prefix` entries match backup keys. Since ADR-001
+ * the Classic / practice documents live in IndexedDB; their localStorage keys are LEGACY copies (only
+ * until the one-time migration, or written by a still-open old-version tab) and are cleared with their
+ * scope. The practice config, tutorial flag and settings are localStorage preferences.
+ */
 export const OWNED_KEYS: Readonly<
   Record<DataScope, readonly { readonly key: string; readonly prefix?: true }[]>
 > = {
@@ -62,6 +65,9 @@ export const OWNED_KEYS: Readonly<
     { key: STORAGE_KEY },
     { key: CORRUPTED_BACKUP_PREFIX, prefix: true },
     { key: QUARANTINE_BACKUP_PREFIX, prefix: true },
+    // obsolete Phase 2D-1 coordination markers (legacy; normally removed by the migration)
+    { key: DATA_EPOCH_KEY },
+    { key: LEGACY_WRITE_SEQ_KEY },
   ],
   practice: [
     { key: PRACTICE_HISTORY_KEY },
@@ -71,12 +77,6 @@ export const OWNED_KEYS: Readonly<
   tutorial: [{ key: TUTORIAL_KEY }],
   settings: [{ key: SETTINGS_KEY }],
 };
-
-/**
- * Coordination markers Motion Eye writes but that are not player data (never exported; "clear all"
- * keeps them because they only record THAT a clear happened — see `data-epoch.ts`).
- */
-export const COORDINATION_KEYS: readonly string[] = [DATA_EPOCH_KEY, WRITE_SEQ_KEY];
 
 export type DataStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'>;
 
@@ -124,9 +124,6 @@ export function clearLocalData(
     if (scopes.includes('practice')) resetPracticeConfigMemory();
     return { ok: false, removed: [], failed: ['storage-unavailable'] };
   }
-  // Bump the data epochs FIRST: a run that started before this clear can no longer write back.
-  const epochScopes = scopes.filter((x): x is EpochScope => x === 'classic' || x === 'practice');
-  const epochOk = bumpEpochs(storage, epochScopes);
   let keys: string[];
   try {
     keys = ownedKeysPresent(storage, scopes);
@@ -134,7 +131,7 @@ export function clearLocalData(
     return { ok: false, removed: [], failed: ['storage-unavailable'] };
   }
   const removed: string[] = [];
-  const failed: string[] = epochOk ? [] : [DATA_EPOCH_KEY];
+  const failed: string[] = [];
   for (const k of keys) {
     try {
       storage.removeItem(k);
@@ -148,7 +145,7 @@ export function clearLocalData(
   // unless its stored key could not be removed (then storage still holds the truth).
   if (scopes.includes('practice') && !failed.includes(PRACTICE_CONFIG_KEY))
     resetPracticeConfigMemory();
-  notifyDataChanged();
+  notifyDataChanged(scopes);
   return { ok: failed.length === 0, removed, failed };
 }
 
@@ -159,9 +156,7 @@ export type ExportIssueKind =
   | 'parse-error'
   | 'invalid'
   | 'unsupported-schema'
-  | 'partial-recovery'
-  /** The storage lock was not granted (another tab kept writing). */
-  | 'busy';
+  | 'partial-recovery';
 export interface ExportIssue {
   readonly block: ExportBlock;
   readonly kind: ExportIssueKind;
@@ -372,47 +367,94 @@ export function downloadExport(data: LocalDataExport): string {
   return name;
 }
 
+export type ScopeClearStatus = 'cleared' | 'failed';
+export interface ScopedClearResult extends ClearResult {
+  /** Per requested scope (Clear All spans IndexedDB and localStorage: no cross-system atomicity). */
+  readonly scopes: Readonly<Partial<Record<DataScope, ScopeClearStatus>>>;
+}
+
+const scopeOfKey = (key: string): DataScope | null => {
+  for (const scope of Object.keys(OWNED_KEYS) as DataScope[])
+    if (OWNED_KEYS[scope].some((o) => (o.prefix ? key.startsWith(o.key) : key === o.key)))
+      return scope;
+  return null;
+};
+
 /**
- * Clears under the cross-tab storage lock (Phase 2D-1): the clear is ordered strictly before or after
- * every save of every tab, and saves of runs that started earlier are refused afterwards (epochs).
+ * Clears scopes (ADR-001, Phase 2D-1 review P1-03):
+ *  1. Classic / practice game data: ONE IndexedDB transaction replaces the scope tokens and deletes every
+ *     document of those scopes — both or neither. Runs whose ticket was read before it can never write
+ *     the cleared data back; runs started afterwards save normally.
+ *  2. Only if step 1 committed (or was not needed): the localStorage parts of the scopes — legacy
+ *     copies, practice setup, tutorial flag, settings.
+ * A scope whose database part failed keeps ALL its data (nothing irreversible happens to it). The
+ * result is reported per scope; `ok` only if every scope cleared.
  */
 export async function clearLocalDataCoordinated(
   scopes: readonly DataScope[],
-  options: { lock?: StorageLock; getStorage?: () => DataStorage | null } = {},
-): Promise<ClearResult> {
-  const lock = options.lock ?? appStorageLock();
-  const r = await lock.run(() => clearLocalData(scopes, options.getStorage ?? defaultStorage));
-  if (r.ok) return r.value;
-  return { ok: false, removed: [], failed: [r.error] };
+  options: { store?: GameDataStore; getStorage?: () => DataStorage | null } = {},
+): Promise<ScopedClearResult> {
+  const store = options.store ?? createGameDataStore();
+  const dbScopes = scopes.filter((x): x is EpochScope => x === 'classic' || x === 'practice');
+  const db = dbScopes.length
+    ? await store.clearScopes(dbScopes)
+    : ({ ok: true, removed: [] } as const);
+  const status: Partial<Record<DataScope, ScopeClearStatus>> = {};
+  const lsScopes = db.ok ? [...scopes] : scopes.filter((x) => !dbScopes.includes(x as EpochScope));
+  if (!db.ok) for (const x of dbScopes) status[x] = 'failed';
+  let ls: ClearResult = { ok: true, removed: [], failed: [] };
+  if (lsScopes.length) ls = clearLocalData(lsScopes, options.getStorage ?? defaultStorage);
+  const unavailable = ls.failed.includes('storage-unavailable');
+  for (const x of lsScopes) {
+    // Without localStorage there is nothing persisted there to remove for the game-data scopes.
+    const failedHere = unavailable
+      ? x === 'settings' || x === 'tutorial'
+      : ls.failed.some((k) => scopeOfKey(k) === x);
+    status[x] = failedHere ? 'failed' : 'cleared';
+  }
+  const removed = [...(db.ok ? db.removed : []), ...ls.removed];
+  const failed = (Object.keys(status) as DataScope[]).filter((x) => status[x] === 'failed');
+  if (!db.ok) notifyDataChanged(lsScopes);
+  return { ok: failed.length === 0, removed, failed, scopes: status };
 }
 
-/** Export from one consistent moment: the reads run under the storage lock (Phase 2D-1). */
+/** A read-only view: game documents from one database snapshot, settings from localStorage. */
+function exportView(
+  docs: ReadonlyMap<string, string> | null,
+  local: () => DataStorage | null,
+): DataStorage {
+  const unreadable = () => {
+    throw new DOMException('local game data unavailable', 'InvalidStateError');
+  };
+  return {
+    getItem: (k: string) => {
+      if (k === SETTINGS_KEY) {
+        const s = local();
+        if (!s) throw new DOMException('storage unavailable', 'SecurityError');
+        return s.getItem(k);
+      }
+      return docs ? (docs.get(k) ?? null) : unreadable();
+    },
+    setItem: () => unreadable(),
+    removeItem: () => unreadable(),
+    key: () => null,
+    length: 0,
+  };
+}
+
+/**
+ * Export (ADR-001): the Classic and practice blocks come from ONE readonly IndexedDB transaction (a
+ * consistent snapshot); settings come from localStorage — so the whole file is not one atomic
+ * cross-storage snapshot (documented). If the database cannot be read the export FAILS (never an
+ * "empty" or settings-only file that could be mistaken for a backup of the records).
+ */
 export async function buildExportCoordinated(
-  options: {
-    lock?: StorageLock;
-    getStorage?: () => DataStorage | null;
-    now?: () => Date;
-  } = {},
+  options: { store?: GameDataStore; getStorage?: () => DataStorage | null; now?: () => Date } = {},
 ): Promise<ExportOutcome> {
-  const lock = options.lock ?? appStorageLock();
-  const r = await lock.run(() => buildExport(options.getStorage ?? defaultStorage, options.now));
-  if (r.ok) return r.value;
-  return { status: 'failed', issues: [{ block: 'storage', kind: 'busy' }] };
-}
-
-/** Same-tab change notification (the `storage` event only reaches other tabs). */
-export function notifyDataChanged(): void {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(DATA_CHANGED_EVENT));
-}
-
-export function subscribeDataChanged(onChange: () => void): () => void {
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === null || e.key.startsWith('motion-eye:')) onChange();
-  };
-  window.addEventListener(DATA_CHANGED_EVENT, onChange);
-  window.addEventListener('storage', onStorage);
-  return () => {
-    window.removeEventListener(DATA_CHANGED_EVENT, onChange);
-    window.removeEventListener('storage', onStorage);
-  };
+  const store = options.store ?? createGameDataStore();
+  const r = await store.readDocuments();
+  // Game records unreadable → nothing worth exporting: fail (never a settings-only "backup").
+  if (!r.ok) return { status: 'failed', issues: [{ block: 'storage', kind: 'unavailable' }] };
+  const local = options.getStorage ?? defaultStorage;
+  return buildExport(() => exportView(r.docs, local), options.now);
 }

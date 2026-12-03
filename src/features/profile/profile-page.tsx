@@ -49,7 +49,18 @@ export function ProfilePage() {
 
   return (
     <ProfileShell tab="overview" health={data.health}>
-      {life.totalGames === 0 ? (
+      {data.health.state === 'unavailable' ? (
+        <div
+          className="bg-surface border-border rounded-lg border"
+          data-testid="profile-unavailable"
+        >
+          <EmptyState
+            icon="alert"
+            title={t('profile.unavailable.title')}
+            text={t('profile.recovery.unavailable')}
+          />
+        </div>
+      ) : life.totalGames === 0 ? (
         <div className="bg-surface border-border rounded-lg border" data-testid="profile-empty">
           <EmptyState
             icon="trend"

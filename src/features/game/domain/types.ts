@@ -305,12 +305,16 @@ export type StorageErrorKind =
   | 'backup-failed'
   | 'unknown-version'
   | 'invalid-record'
-  /** Phase 2D-1: the cross-tab storage lock was not granted in time — nothing was written. */
-  | 'lock-timeout'
-  /** Phase 2D-1: the lock or the critical section failed — nothing is claimed as written. */
-  | 'lock-failed'
   /** Phase 2D-1: local data was cleared after this run started; it is not written back. */
   | 'cleared'
+  /** Phase 2D-1 review: the run has no valid save ticket (could not be read / mismatched): not saved. */
+  | 'invalid-ticket'
+  /** Phase 2D-1 review: the storage transaction failed or was aborted — nothing was written. */
+  | 'write-failed'
+  /** Phase 2D-1 review: the storage operation timed out and was aborted — nothing was written. */
+  | 'timeout'
+  /** Phase 2D-1 review: timed out while possibly committing — it may or may not have been saved. */
+  | 'uncertain'
   | 'unknown';
 
 export type LoadOutcome<T> =

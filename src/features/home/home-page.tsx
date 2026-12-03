@@ -206,7 +206,11 @@ function PersonalBestCard() {
             : 'font-mono text-[32px] leading-none font-extrabold tracking-[-.02em] md:text-[46px]'
         }
       >
-        {summary === null ? '—' : best === null ? t('home.pb.none') : num(best)}
+        {summary === null || (summary.readFailed && best === null)
+          ? '—'
+          : best === null
+            ? t('home.pb.none')
+            : num(best)}
       </span>
       <span className="text-text-3 text-[13.5px] max-md:basis-full">
         {summary?.readFailed

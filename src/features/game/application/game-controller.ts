@@ -66,13 +66,14 @@ export interface StartOptions {
  */
 export interface RecordSink {
   save(record: GameResult, ticket?: unknown): SaveOutcome | PromiseLike<SaveOutcome>;
-  openTicket?(): unknown;
+  /** Called when a run starts, bound to its session id (may be asynchronous). */
+  openTicket?(sessionId: string): unknown;
 }
 
 /** Where practice summaries go (separate storage; Classic records are never touched). */
 export interface PracticeSink {
   save(summary: PracticeSummary, ticket?: unknown): SaveOutcome | PromiseLike<SaveOutcome>;
-  openTicket?(): unknown;
+  openTicket?(sessionId: string): unknown;
 }
 
 export interface ControllerDeps {
@@ -275,11 +276,15 @@ export class GameController {
     this.session = session;
     this.invalidateAttempts();
     // The save ticket is taken when the run STARTS (data epoch: a later clear wins over this run).
+    // Phase 2D-1 review: the ticket (read in a storage transaction, possibly asynchronously) is the
+    // run's data-consistency starting point; a save waits for it. Debug runs never get one.
     if (!config.isDebug) {
       try {
-        session.saveTicket = config.practice
-          ? this.deps.practiceRepository?.openTicket?.()
-          : this.deps.repository.openTicket?.();
+        const ticket = config.practice
+          ? this.deps.practiceRepository?.openTicket?.(session.id)
+          : this.deps.repository.openTicket?.(session.id);
+        if (isThenable(ticket)) Promise.resolve(ticket).catch(() => undefined); // no unhandled rejection
+        session.saveTicket = ticket;
       } catch {
         session.saveTicket = undefined;
       }
@@ -642,6 +647,19 @@ export class GameController {
     if (!result) return;
     session.committed = true;
     let pending: SaveOutcome | PromiseLike<SaveOutcome>;
+    if (result.isDebug) {
+      // Debug runs (Classic AND practice) never reach a repository.
+      if (result.mode === 'practice' && session.engine.config.practice)
+        this.practiceSummary = buildPracticeSummary({
+          result,
+          answers: session.engine.answerLog,
+          config: session.engine.config.practice,
+          pausedMs: session.engine.pausedMs,
+          endedBy: session.engine.completedBy ?? 'player',
+        });
+      this.save = { status: 'skipped-debug' };
+      return;
+    }
     if (result.mode === 'practice') {
       // Practice never reaches the Classic repository.
       const config = session.engine.config.practice;
@@ -660,9 +678,6 @@ export class GameController {
       pending = safeSave(() =>
         this.deps.practiceRepository!.save(this.practiceSummary!, session.saveTicket),
       );
-    } else if (result.isDebug) {
-      this.save = { status: 'skipped-debug' };
-      return;
     } else pending = safeSave(() => this.deps.repository.save(result, session.saveTicket));
 
     if (!isThenable(pending)) {

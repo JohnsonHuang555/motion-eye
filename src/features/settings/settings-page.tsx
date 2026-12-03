@@ -10,7 +10,6 @@ import {
   buildExportCoordinated,
   clearLocalDataCoordinated,
   downloadExport,
-  type ClearResult,
   type DataScope,
   type ExportIssue,
   type LocalDataExport,
@@ -60,15 +59,19 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const runClear = async (action: ClearAction) => {
     setBusy(true);
-    // Under the cross-tab storage lock; runs started before this clear are not written back.
-    const r: ClearResult = await clearLocalDataCoordinated(SCOPES[action]);
+    // Game data: one database transaction per clear; runs started before it are never written back.
+    const r = await clearLocalDataCoordinated(SCOPES[action]);
     setBusy(false);
     setConfirm(null);
     setExportState(null);
+    const cleared = Object.values(r.scopes).filter((x) => x === 'cleared').length;
+    const names = r.failed.map((x) => t(`settings.data.${x}.title` as MessageKey)).join('、');
     setToast(
       r.ok
         ? { text: t(`settings.data.done.${action}` as MessageKey), tone: 'success' }
-        : { text: t('settings.data.failed'), tone: 'error' },
+        : cleared > 0
+          ? { text: t('settings.data.partialClear', { failed: names }), tone: 'error' }
+          : { text: t('settings.data.failed'), tone: 'error' },
     );
   };
 
@@ -408,17 +411,7 @@ function ExportStatus({
 }) {
   const { t } = useI18n();
   const blocks = (issues: readonly ExportIssue[]) =>
-    [
-      ...new Set(
-        issues.map((i) =>
-          t(
-            (i.kind === 'busy'
-              ? 'settings.data.block.storage-busy'
-              : `settings.data.block.${i.block}`) as MessageKey,
-          ),
-        ),
-      ),
-    ].join('、');
+    [...new Set(issues.map((i) => t(`settings.data.block.${i.block}` as MessageKey)))].join('、');
   if (state.kind === 'done')
     return (
       <p

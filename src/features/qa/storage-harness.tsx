@@ -1,31 +1,32 @@
 'use client';
 /**
- * Test harness for multi-tab storage E2E (Phase 2D-1). Installs `window.__meStorageHarness` with the
- * REAL coordinated sinks / clear / snapshot, plus two deliberately slow read-modify-write variants
- * (with and without the lock) used to show that the race exists and that the lock removes it.
- * Only reachable through /dev/storage-harness in harness builds.
+ * Test harness for multi-tab storage E2E (Phase 2D-1 review, ADR-001). Installs
+ * `window.__meStorageHarness` with the REAL transactional store (tickets, saves, clears, snapshots) and
+ * deliberate fault variants that run in a real browser engine:
+ *   - `unsafeSlowSave`: read in one transaction, write in another (the pre-ADR read-modify-write
+ *     pattern) — reproduces lost updates; the real save does both in ONE transaction;
+ *   - `holdTransaction`: keeps a readwrite transaction busy (queues other tabs' writes → timeouts);
+ *   - `saveAborted`: a real transaction aborted after its writes were issued (nothing may persist);
+ *   - `saveWithoutIndexedDB`: the database unavailable (game data must not be written anywhere).
+ * Only reachable through /dev/storage-harness in harness builds (compiled to a stub otherwise).
  */
 import { useEffect, useState } from 'react';
 import { clearLocalDataCoordinated, type DataScope } from '@/features/data/local-data';
 import type { GameRecord } from '@/features/game/domain/types';
 import { DEFAULT_PRACTICE_CONFIG } from '@/features/game/domain/practice';
 import type { PracticeSummary } from '@/features/game/domain/practice-summary';
+import type { EpochScope, SaveTicket } from '@/features/game/infrastructure/storage/data-epoch';
+import { DOCUMENT_STORE, LOCAL_DB_NAME } from '@/features/game/infrastructure/storage/local-db';
 import {
-  coordinatedClassicSink,
-  coordinatedPracticeSink,
-  type SaveTicket,
-} from '@/features/game/infrastructure/storage/coordinated-sinks';
+  createAppLocalDb,
+  createGameDataStore,
+} from '@/features/game/infrastructure/storage/local-db-repository';
 import {
   createLocalStorageRepository,
   STORAGE_KEY,
   type StorageLike,
 } from '@/features/game/infrastructure/storage/local-storage-repository';
 import { createPracticeRepository } from '@/features/game/infrastructure/storage/practice-repository';
-import {
-  createStorageLock,
-  STORAGE_LOCK_NAME,
-} from '@/features/game/infrastructure/storage/storage-lock';
-import { createWriteSequence } from '@/features/game/infrastructure/storage/write-sequence';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -77,67 +78,161 @@ function harnessSummary(id: string): PracticeSummary {
   };
 }
 
-/** Same repository save, but with a widened window between the read and the write. */
-async function slowSave(id: string, delayMs: number): Promise<string> {
-  const raw = localStorage.getItem(STORAGE_KEY);
+/** Opens the real database directly (raw API) for the fault variants. */
+function rawDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(LOCAL_DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(DOCUMENT_STORE))
+        req.result.createObjectStore(DOCUMENT_STORE);
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(new Error('open failed'));
+  });
+}
+
+/** Pre-ADR pattern: read in one transaction, wait, write in ANOTHER transaction (lost updates). */
+async function unsafeSlowSave(id: string, delayMs: number): Promise<string> {
+  const store = createGameDataStore();
+  const r = await store.readDocuments();
+  if (!r.ok) return 'unavailable';
   await sleep(delayMs);
-  const mem = new Map<string, string>(raw === null ? [] : [[STORAGE_KEY, raw]]);
-  const shadow: StorageLike = {
+  const mem = new Map(r.docs);
+  const view: StorageLike = {
     getItem: (k) => mem.get(k) ?? null,
     setItem: (k, v) => void mem.set(k, v),
   };
-  const outcome = createLocalStorageRepository({ getStorage: () => shadow }).save(
-    harnessRecord(id),
-  );
-  const next = mem.get(STORAGE_KEY);
-  if (next !== undefined) localStorage.setItem(STORAGE_KEY, next);
+  const outcome = createLocalStorageRepository({ getStorage: () => view }).save(harnessRecord(id));
+  const db = await rawDb();
+  await new Promise<void>((resolve) => {
+    const tx = db.transaction(DOCUMENT_STORE, 'readwrite');
+    tx.objectStore(DOCUMENT_STORE).put(mem.get(STORAGE_KEY)!, STORAGE_KEY);
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => resolve();
+  });
+  db.close();
   return outcome.status;
 }
 
-const sequence = createWriteSequence();
+/** Keeps one readwrite transaction alive for `ms` (other readwrite transactions queue behind it). */
+async function holdTransaction(ms: number): Promise<string> {
+  const db = await rawDb();
+  return new Promise((resolve) => {
+    const tx = db.transaction(DOCUMENT_STORE, 'readwrite');
+    const store = tx.objectStore(DOCUMENT_STORE);
+    const until = performance.now() + ms;
+    const spin = () => {
+      const g = store.get('motion-eye:harness-hold');
+      g.onsuccess = () => {
+        if (performance.now() < until) spin();
+      };
+    };
+    spin();
+    tx.oncomplete = () => {
+      db.close();
+      resolve('released');
+    };
+    tx.onabort = () => {
+      db.close();
+      resolve('aborted');
+    };
+  });
+}
+
+/**
+ * A factory whose readwrite transactions are aborted right after a write request SUCCEEDED — the
+ * "request success, transaction aborted" case: nothing of that transaction may persist.
+ */
+function abortingFactory(): IDBFactory {
+  const real = indexedDB;
+  const factory = Object.create(real) as IDBFactory;
+  factory.open = (name: string, version?: number) => {
+    const req = real.open(name, version);
+    req.addEventListener('success', () => {
+      const db = req.result;
+      const original = db.transaction.bind(db);
+      db.transaction = ((names: string | string[], mode?: IDBTransactionMode) => {
+        const tx = original(names, mode);
+        if (mode !== 'readwrite') return tx;
+        const objectStore = tx.objectStore.bind(tx);
+        tx.objectStore = (n: string) => {
+          const store = objectStore(n);
+          for (const m of ['put', 'add', 'delete'] as const) {
+            const fn = (store[m] as (...a: unknown[]) => IDBRequest).bind(store);
+            (store as unknown as Record<string, unknown>)[m] = (...args: unknown[]) => {
+              const r = fn(...args);
+              r.addEventListener('success', () => {
+                try {
+                  tx.abort();
+                } catch {
+                  /* already finished */
+                }
+              });
+              return r;
+            };
+          }
+          return store;
+        };
+        return tx;
+      }) as typeof db.transaction;
+    });
+    return req;
+  };
+  return factory;
+}
 
 function install() {
-  const classicRepo = () => createLocalStorageRepository();
+  const store = () => createGameDataStore();
+  const ticket = (scope: EpochScope, id: string) => store().openTicket(scope, id);
   const api = {
-    locksSupported: () => typeof navigator !== 'undefined' && Boolean(navigator.locks),
-    openTicket: (): SaveTicket => coordinatedClassicSink(classicRepo()).openTicket(),
-    saveClassic: async (id: string, ticket?: SaveTicket, score?: number) =>
-      (await coordinatedClassicSink(classicRepo()).save(harnessRecord(id, score), ticket)).status,
-    saveClassicOutcome: (id: string, ticket?: SaveTicket) =>
-      coordinatedClassicSink(classicRepo()).save(harnessRecord(id), ticket),
-    saveClassicTimeout: (id: string, timeoutMs: number) =>
-      coordinatedClassicSink(classicRepo(), { lock: createStorageLock({ timeoutMs }) }).save(
-        harnessRecord(id),
-      ),
-    saveClassicNoLocks: (id: string) =>
-      coordinatedClassicSink(classicRepo(), {
-        lock: createStorageLock({ getLocks: () => null }),
-      }).save(harnessRecord(id)),
-    savePractice: (id: string, ticket?: SaveTicket) =>
-      coordinatedPracticeSink(createPracticeRepository()).save(harnessSummary(id), ticket),
-    openPracticeTicket: (): SaveTicket =>
-      coordinatedPracticeSink(createPracticeRepository()).openTicket(),
+    indexedDBSupported: () => typeof indexedDB !== 'undefined',
+    openTicket: (id: string) => ticket('classic', id),
+    openPracticeTicket: (id: string) => ticket('practice', id),
+    /** Real save; without a ticket argument a fresh ticket is taken first (a run that starts now). */
+    saveClassic: async (id: string, t?: SaveTicket | null, score?: number) =>
+      (
+        await store().saveClassic(
+          harnessRecord(id, score),
+          t === undefined ? ticket('classic', id) : t,
+        )
+      ).status,
+    saveClassicOutcome: (id: string, t?: SaveTicket | null) =>
+      store().saveClassic(harnessRecord(id), t === undefined ? ticket('classic', id) : t),
+    savePractice: async (id: string, t?: SaveTicket | null) =>
+      (await store().savePractice(harnessSummary(id), t === undefined ? ticket('practice', id) : t))
+        .status,
+    saveWithTimeout: (id: string, txTimeoutMs: number) => {
+      const s = createGameDataStore({ db: createAppLocalDb({ txTimeoutMs }) });
+      return s.saveClassic(harnessRecord(id), s.openTicket('classic', id));
+    },
+    saveAborted: (id: string) => {
+      const s = createGameDataStore({
+        db: createAppLocalDb({ getIndexedDB: () => abortingFactory() }),
+      });
+      return s.saveClassic(harnessRecord(id), ticket('classic', id));
+    },
+    saveWithoutIndexedDB: (id: string) => {
+      const s = createGameDataStore({ db: createAppLocalDb({ getIndexedDB: () => null }) });
+      return s.saveClassic(harnessRecord(id), s.openTicket('classic', id));
+    },
     clear: (scopes: DataScope[]) => clearLocalDataCoordinated(scopes),
-    snapshot: () => classicRepo().snapshot(),
-    practiceCount: () => createPracticeRepository().list().value.length,
-    unsafeSlowSave: (id: string, delayMs: number) => slowSave(id, delayMs),
-    /** The same slow write under the production protocol: lock + freshness catch-up + sequence. */
-    lockedSlowSave: (id: string, delayMs: number) =>
-      navigator.locks.request(STORAGE_LOCK_NAME, { mode: 'exclusive' }, async () => {
-        const view = await sequence.catchUp(localStorage);
-        if (!view.ok) return 'stale';
-        const r = await slowSave(id, delayMs);
-        sequence.markWritten(localStorage, view.seq + 1);
-        await sequence.commit(view.seq + 1);
-        return r;
-      }),
-    /** Lock WITHOUT the freshness step — kept to measure why the lock alone is not enough. */
-    lockOnlySlowSave: (id: string, delayMs: number) =>
-      navigator.locks.request(STORAGE_LOCK_NAME, { mode: 'exclusive' }, () =>
-        slowSave(id, delayMs),
-      ),
-    holdLock: (ms: number) =>
-      navigator.locks.request(STORAGE_LOCK_NAME, { mode: 'exclusive' }, () => sleep(ms)),
+    snapshot: async () => {
+      const r = await store().readDocuments();
+      const docs = r.ok ? r.docs : new Map<string, string>();
+      const view: StorageLike = { getItem: (k) => docs.get(k) ?? null, setItem: () => undefined };
+      const snap = createLocalStorageRepository({ getStorage: () => view }).snapshot();
+      return {
+        ok: r.ok,
+        sessionIds: snap.records.map((x) => x.sessionId),
+        lifetimeStats: snap.lifetimeStats,
+        bests: snap.rulesetBests,
+        health: snap.health,
+        epoch: docs.get('motion-eye:data-epoch') ?? null,
+        practiceCount: createPracticeRepository({ getStorage: () => view }).list().value.length,
+      };
+    },
+    unsafeSlowSave,
+    holdTransaction,
   };
   (window as unknown as { __meStorageHarness: typeof api }).__meStorageHarness = api;
 }

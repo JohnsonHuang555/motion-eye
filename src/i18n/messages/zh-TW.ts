@@ -235,15 +235,17 @@ export const zhTW = {
   'save.notSaved': '尚未保存',
   'save.pending': '保存中…',
   'save.failed': '成績未能保存：{reason}',
-  'save.error.unavailable': '瀏覽器不允許本機儲存',
+  'save.error.unavailable': '目前無法使用本機儲存，本次遊戲已完成但紀錄無法保存',
   'save.error.quota-exceeded': '本機儲存空間已滿',
   'save.error.corrupted': '既有紀錄損毀',
   'save.error.backup-failed': '既有紀錄損毀且無法備份，為保護原始資料未寫入',
   'save.error.unknown-version': '偵測到較新版本的紀錄格式，為避免覆蓋未保存',
   'save.error.invalid-record': '成績資料不合法',
-  'save.error.lock-timeout': '其他分頁正在寫入本機資料，等待逾時，此場未寫入',
-  'save.error.lock-failed': '本機資料協調失敗，此場未寫入',
-  'save.error.cleared': '本機資料在此場進行中被清除，此場不會寫回已清除的紀錄',
+  'save.error.cleared': '此場遊戲開始後，遊戲紀錄已被清除，因此本次成績不會保存',
+  'save.error.invalid-ticket': '本次遊戲開始時無法確認保存狀態，成績不會保存',
+  'save.error.write-failed': '寫入本機紀錄失敗，紀錄沒有變更',
+  'save.error.timeout': '保存逾時，紀錄沒有變更',
+  'save.error.uncertain': '無法確認是否已保存，請稍後到個人紀錄查看',
   'save.error.unknown': '未知錯誤',
 
   'share.text':
@@ -404,7 +406,8 @@ export const zhTW = {
   'profile.recovery.unrecoverable':
     '本機紀錄無法讀取。原始資料會在下次保存前先備份，不會直接刪除。',
   'profile.recovery.unsupported': '本機紀錄由較新版本建立，此版本只能讀取、不會覆寫。',
-  'profile.recovery.unavailable': '瀏覽器目前不允許本機儲存，紀錄無法讀取或保存。',
+  'profile.unavailable.title': '暫時無法讀取紀錄',
+  'profile.recovery.unavailable': '目前無法讀取本機遊戲紀錄，請重新整理後再試。',
   'profile.recovery.error': '讀取本機紀錄時發生問題。',
   'profile.recovery.past': '本機紀錄曾於 {date} 自動復原，部分生涯統計可能不完整。',
   'profile.recovery.pastRepaired': '本機紀錄曾於 {date} 自動修復，生涯統計未受影響。',
@@ -559,7 +562,6 @@ export const zhTW = {
   'settings.data.block.settings': '偏好設定',
   'settings.data.exportHistoryIncomplete':
     '注意：本機紀錄曾經自動復原，部分生涯統計可能不完整；這次匯出包含目前保存的全部資料，但無法補回已遺失的歷史。',
-  'settings.data.block.storage-busy': '其他分頁正在寫入',
   'settings.qa': '測試工具',
   'settings.qa.title': '本機 QA 診斷紀錄',
   'settings.qa.hint':
@@ -574,6 +576,8 @@ export const zhTW = {
   'settings.data.cancel': '取消',
   'settings.data.irreversible': '刪除後無法復原。',
   'settings.data.failed': '部分資料無法刪除，請稍後再試。',
+  'settings.data.partialClear':
+    '部分資料已清除，但「{failed}」無法清除，相關資料維持不變，請稍後再試。',
   'settings.data.classic.title': '經典紀錄',
   'settings.data.classic.desc': '近期紀錄、生涯統計、各規則最高分與其復原備份。',
   'settings.data.classic.action': '清除經典紀錄',

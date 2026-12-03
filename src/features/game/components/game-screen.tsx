@@ -28,6 +28,7 @@ import { useQaRecorder } from '@/features/qa/use-qa-recorder';
 import { useGameKeyboard } from '../hooks/use-game-keyboard';
 import { useGameSession, type GameSessionHandle } from '../hooks/use-game-session';
 import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
+import { createGameDataStore } from '../infrastructure/storage/local-db-repository';
 import { createPracticeRepository } from '../infrastructure/storage/practice-repository';
 import { mayHandleShortcut } from '../hooks/keyboard-policy';
 import { createPresentationStore, type PresentationStore } from '../stores/presentation-store';
@@ -96,14 +97,25 @@ function useRunPresentation(handle: GameSessionHandle, presentation: Presentatio
     const sync = () => {
       const s = handle.store.getState().snapshot;
       if (s.sessionId && presentation.getState().sessionId !== s.sessionId) {
-        // Practice never compares with (or shows) the Classic personal best.
-        const best =
-          s.mode === 'classic'
-            ? createLocalStorageRepository({ appVersion: APP_VERSION }).personalBest(
-                RULESET_VERSION,
-              ).value
-            : null;
-        presentation.beginRun(s.sessionId, best?.bestScore ?? null);
+        const sessionId = s.sessionId;
+        presentation.beginRun(sessionId, null);
+        // Practice never compares with (or shows) the Classic personal best. The stored best is read
+        // from one database snapshot during the countdown and applied only to this run.
+        if (s.mode === 'classic')
+          void createGameDataStore()
+            .readDocuments()
+            .then((r) => {
+              if (!r.ok) return;
+              const view = {
+                getItem: (k: string) => r.docs.get(k) ?? null,
+                setItem: () => undefined,
+              };
+              const best = createLocalStorageRepository({
+                getStorage: () => view,
+                appVersion: APP_VERSION,
+              }).personalBest(RULESET_VERSION).value;
+              presentation.setPreviousBest(sessionId, best?.bestScore ?? null);
+            });
       }
       if (s.mode === 'classic' && s.phase === 'FEEDBACK' && s.feedback && s.stats)
         presentation.recordAnswer(s.feedback, s.stats.score);

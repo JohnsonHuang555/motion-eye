@@ -25,6 +25,7 @@ import { useLocalProfile } from './use-local-profile';
 const PAGE = 20;
 
 export function HistoryPage() {
+  const { t } = useI18n();
   const params = useSearchParams();
   const view = params.get('view') === 'practice' ? 'practice' : 'history';
   const data = useLocalProfile();
@@ -32,6 +33,17 @@ export function HistoryPage() {
     <ProfileShell tab={view === 'practice' ? 'practice' : 'history'} health={data?.health ?? null}>
       {!data ? (
         <ProfileLoading />
+      ) : data.health.state === 'unavailable' ? (
+        <div
+          className="bg-surface border-border rounded-lg border"
+          data-testid="history-unavailable"
+        >
+          <EmptyState
+            icon="alert"
+            title={t('profile.unavailable.title')}
+            text={t('profile.recovery.unavailable')}
+          />
+        </div>
       ) : view === 'practice' ? (
         <PracticeHistory sessions={data.practice} failed={data.practiceError !== null} />
       ) : (
