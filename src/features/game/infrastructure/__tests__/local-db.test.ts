@@ -70,7 +70,7 @@ describe('P1-01 — open failures', () => {
     expect(await store.openTicket('classic', 's')).toBeNull();
     expect(await store.saveClassic(record('s'), store.openTicket('classic', 's'))).toEqual({
       status: 'failed',
-      error: 'invalid-ticket',
+      error: 'unavailable', // no ticket because the database is unavailable — said as such
     });
     // a ticket from elsewhere does not help either, and there is NO localStorage fallback write
     const t = { scope: 'classic' as const, epoch: 'initial', sessionId: 's' };
@@ -114,6 +114,42 @@ describe('P1-01 — open failures', () => {
     expect(await db.read(() => 1)).toEqual({ ok: true, value: 1 });
   });
 });
+
+describe('P1-01 — synchronous throws are typed failures (never an exception)', () => {
+  it('open() throwing → open-failed', async () => {
+    const engine = {
+      open: () => {
+        throw new DOMException('denied', 'SecurityError');
+      },
+    } as unknown as IDBFactory;
+    const db = createLocalDb({ getIndexedDB: () => engine });
+    await expect(db.read(() => 1)).resolves.toMatchObject({ ok: false, error: 'open-failed' });
+  });
+
+  it('transaction() throwing (connection closing) → tx-failed, then a fresh connection is used', async () => {
+    const engine = freshEngine();
+    const db = createLocalDb({ getIndexedDB: () => engine });
+    expect(await db.read(() => 1)).toEqual({ ok: true, value: 1 });
+    const spy = vi
+      .spyOn(Object.getPrototypeOf(await openedDb(engine)), 'transaction')
+      .mockImplementationOnce(() => {
+        throw new DOMException('closing', 'InvalidStateError');
+      });
+    await expect(db.read(() => 1)).resolves.toMatchObject({ ok: false, error: 'tx-failed' });
+    spy.mockRestore();
+    expect(await db.read(() => 2)).toEqual({ ok: true, value: 2 });
+  });
+});
+
+async function openedDb(engine: IDBFactory): Promise<IDBDatabase> {
+  return new Promise((resolve) => {
+    const req = engine.open(LOCAL_DB_NAME);
+    req.onsuccess = () => {
+      req.result.close();
+      resolve(req.result);
+    };
+  });
+}
 
 describe('P1-01 — transaction failures write nothing', () => {
   it('read transaction failure → read-failed (readonly) / write-failed (save); data unchanged', async () => {

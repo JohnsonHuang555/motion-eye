@@ -160,8 +160,15 @@ export function createGameDataStore(
       ticket = null;
     }
     // No valid ticket ⇒ never saved (never replaced by a fresh one: that would undo a clear).
-    if (!isSaveTicket(ticket, scope) || ticket.sessionId !== sessionId)
+    if (!isSaveTicket(ticket, scope) || ticket.sessionId !== sessionId) {
+      // No ticket at all is usually the database being unavailable: say so (more useful to the
+      // player than "could not confirm"). The run is still not saved either way.
+      if (ticket === null || ticket === undefined) {
+        const probe = await db().read(() => null);
+        if (!probe.ok) return fail(toStorageError(probe.error));
+      }
       return { status: 'failed', error: 'invalid-ticket' };
+    }
     const r = await db().mutate((view) => {
       const epochs = readEpochs(view);
       if (!epochs.ok) return { value: fail('corrupted'), commit: false };

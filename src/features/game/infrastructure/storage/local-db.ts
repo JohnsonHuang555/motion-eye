@@ -161,16 +161,18 @@ export function createLocalDb(options: LocalDbOptions = {}): LocalDb {
       if (!idb) return resolve(fail('unsupported', 'opening'));
       let settled = false;
       let blocked = false;
+      // Declared before `finish`: a synchronous failure below must not hit the timer's TDZ.
+      const timer: { id?: ReturnType<typeof setTimeout> } = {};
       const finish = (r: DbResult<IDBDatabase>) => {
         if (settled) {
           if (r.ok) r.value.close(); // late success after a timeout: never used
           return;
         }
         settled = true;
-        clearTimeout(timer);
+        clearTimeout(timer.id);
         resolve(r);
       };
-      const timer = setTimeout(
+      timer.id = setTimeout(
         () => finish(fail(blocked ? 'open-blocked' : 'open-timeout', 'opening')),
         openTimeoutMs,
       );
@@ -202,10 +204,12 @@ export function createLocalDb(options: LocalDbOptions = {}): LocalDb {
       let abortedByTimeout = false;
       let value: T | undefined;
       let grace: ReturnType<typeof setTimeout> | undefined;
+      // Declared before `finish`: `db.transaction()` can throw synchronously (closing connection).
+      const timer: { id?: ReturnType<typeof setTimeout> } = {};
       const finish = (r: DbResult<T>) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        clearTimeout(timer.id);
         if (grace) clearTimeout(grace);
         resolve(r);
       };
@@ -217,7 +221,7 @@ export function createLocalDb(options: LocalDbOptions = {}): LocalDb {
         reset(db);
         return finish(fail('tx-failed', phase));
       }
-      const timer = setTimeout(() => {
+      timer.id = setTimeout(() => {
         try {
           tx.abort();
           abortedByTimeout = true; // onabort reports `timeout`
