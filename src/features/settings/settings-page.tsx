@@ -310,6 +310,17 @@ export function SettingsPage() {
           </ul>
         </Group>
 
+        <Group title={t('settings.qa')} testId="settings-qa">
+          <Row icon="bug" title={t('settings.qa.title')} hint={t('settings.qa.hint')}>
+            <Switch
+              label={t('settings.qa.title')}
+              checked={s.qaDiagnostics}
+              testId="settings-qa-toggle"
+              onChange={(on) => void updateSettings({ qaDiagnostics: on })}
+            />
+          </Row>
+        </Group>
+
         <Group title={t('settings.account')}>
           <Row icon="user" title={t('profile.guest')} hint={t('settings.accountHint')}>
             <span className="text-warning text-sm font-bold">{t('common.comingSoon')}</span>

@@ -19,6 +19,7 @@ import { mayHandleShortcut } from '../hooks/keyboard-policy';
 import { buildResultModel } from '../presentation/result-model';
 import { useGame, useGameSnapshot, usePresentation } from './game-context';
 import { ScoreChart } from './score-chart';
+import { QaExportButton } from '@/features/qa/qa-export-button';
 
 export function GameResult() {
   const { commands } = useGame();
@@ -93,6 +94,7 @@ export function GameResult() {
           <CountUp value={result.finalScore} />
           <BestBanner model={model} score={result.finalScore} />
           <SaveLine save={save} />
+          <QaExportButton />
           <div className="mt-4 flex flex-col items-start gap-3 max-sm:items-stretch">
             <Button
               ref={retryRef}

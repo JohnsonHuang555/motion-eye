@@ -24,6 +24,7 @@ import { SiteHeader } from '@/site/site-header';
 import { RULESET_VERSION } from '../domain/types';
 import { parseHarnessParams } from '../hooks/harness-params';
 import { useFeedbackEffects } from '../hooks/use-feedback-effects';
+import { useQaRecorder } from '@/features/qa/use-qa-recorder';
 import { useGameKeyboard } from '../hooks/use-game-keyboard';
 import { useGameSession, type GameSessionHandle } from '../hooks/use-game-session';
 import { createLocalStorageRepository } from '../infrastructure/storage/local-storage-repository';
@@ -63,6 +64,7 @@ export function GameScreen({ mode = 'classic' }: { mode?: 'classic' | 'practice'
   const [presentation] = useState(createPresentationStore);
   useRunPresentation(handle, presentation);
   useFeedbackEffects(handle.store, presentation);
+  useQaRecorder(handle.store);
   const [exitOpen, setExitOpen] = useState(false);
   const exitOpenRef = useRef(false);
   useEffect(() => {

@@ -18,6 +18,12 @@ export interface Settings {
   readonly reducedMotion: MotionPreference;
   /** UI only — the Classic stage keeps its standard look. */
   readonly highContrast: boolean;
+  /**
+   * Phase 2D-1 local QA diagnostics (playtests): records per-round timing in THIS tab's memory for a
+   * tester-initiated CSV export. Off by default; never uploaded; no answers, no key events.
+   * Optional in stored v1 payloads (missing = off).
+   */
+  readonly qaDiagnostics: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = Object.freeze({
@@ -27,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = Object.freeze({
   hapticEnabled: false,
   reducedMotion: 'system',
   highContrast: false,
+  qaDiagnostics: false,
 });
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -47,6 +54,7 @@ export function validateSettings(raw: unknown): Settings {
     hapticEnabled: bool(raw.hapticEnabled, d.hapticEnabled),
     reducedMotion: raw.reducedMotion === 'reduced' ? 'reduced' : 'system',
     highContrast: bool(raw.highContrast, d.highContrast),
+    qaDiagnostics: bool(raw.qaDiagnostics, d.qaDiagnostics),
   });
 }
 

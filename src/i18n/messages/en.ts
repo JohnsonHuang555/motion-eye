@@ -593,6 +593,17 @@ export const en: Record<MessageKey, string> = {
   'settings.data.exportHistoryIncomplete':
     'Note: your local records were recovered automatically in the past, so some career stats may be incomplete. This export contains everything currently stored but cannot restore lost history.',
   'settings.data.block.storage-busy': 'another tab is writing',
+  'settings.qa': 'Testing tools',
+  'settings.qa.title': 'Local QA diagnostics',
+  'settings.qa.hint':
+    'For playtesters: records each round’s level, speed, travel time, outcome and frame timing in this tab’s memory only, exportable as CSV from the result screen. Nothing is uploaded; the numbers shown and your answers are never stored; official records are not affected.',
+  'qa.title': 'QA diagnostics',
+  'qa.device': 'Test device',
+  'qa.device.desktop': 'Desktop',
+  'qa.device.phone': 'Phone',
+  'qa.device.tablet': 'Tablet',
+  'qa.device.other': 'Other',
+  'qa.export': 'Export QA log (CSV, {n} rounds)',
   'settings.data.cancel': 'Cancel',
   'settings.data.irreversible': 'This cannot be undone.',
   'settings.data.failed': 'Some data could not be deleted. Please try again.',

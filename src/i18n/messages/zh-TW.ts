@@ -560,6 +560,17 @@ export const zhTW = {
   'settings.data.exportHistoryIncomplete':
     '注意：本機紀錄曾經自動復原，部分生涯統計可能不完整；這次匯出包含目前保存的全部資料，但無法補回已遺失的歷史。',
   'settings.data.block.storage-busy': '其他分頁正在寫入',
+  'settings.qa': '測試工具',
+  'settings.qa.title': '本機 QA 診斷紀錄',
+  'settings.qa.hint':
+    '給遊戲測試者使用：記錄每回合的等級、速度、移動時間、作答結果與畫面幀數，只存在這個分頁的記憶體，可在結算畫面匯出 CSV。不上傳、不保存題目或你輸入的答案，也不影響正式紀錄。',
+  'qa.title': 'QA 診斷',
+  'qa.device': '測試裝置',
+  'qa.device.desktop': '桌機',
+  'qa.device.phone': '手機',
+  'qa.device.tablet': '平板',
+  'qa.device.other': '其他',
+  'qa.export': '匯出 QA 紀錄（CSV，{n} 回合）',
   'settings.data.cancel': '取消',
   'settings.data.irreversible': '刪除後無法復原。',
   'settings.data.failed': '部分資料無法刪除，請稍後再試。',
