@@ -5,6 +5,7 @@
  */
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { readMovingTarget, simulateHidden, waitForAnswering } from '../e2e/helpers';
+import { deleteGameDb } from '../e2e/local-db';
 
 const OUT = 'docs/screenshots/phase-2b';
 const DESKTOP = { width: 1440, height: 900 };
@@ -74,6 +75,7 @@ async function seed(page: Page, best: number) {
       }),
     );
   }, best);
+  await deleteGameDb(page); // legacy data → migrated on the next page load (ADR-001)
 }
 
 /** Answers the current question (choice or typed), correctly or not. Returns the shown target. */
@@ -246,11 +248,14 @@ test('mobile results: saved and save failed', async ({ browser, baseURL }) => {
   await a.ctx.close();
   const b = await open(browser, baseURL!, PHONE, 'zh-TW', true);
   await b.page.addInitScript(() => {
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (k: string, v: string) {
-      if (k === 'motion-eye:records') throw new DOMException('full', 'QuotaExceededError');
-      return original.call(this, k, v);
-    };
+    // ADR-001: the browser refuses writing the records document (quota) in this context only
+    for (const m of ['put', 'add'] as const) {
+      const original = IDBObjectStore.prototype[m];
+      IDBObjectStore.prototype[m] = function (this: IDBObjectStore, v: unknown, k?: IDBValidKey) {
+        if (k === 'motion-eye:records') throw new DOMException('full', 'QuotaExceededError');
+        return original.call(this, v, k);
+      } as never;
+    }
   });
   await b.page.goto('/play');
   await finishFormalRun(b.page);

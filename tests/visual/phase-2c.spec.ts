@@ -9,6 +9,7 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { readMovingTarget, waitForAnswering } from '../e2e/helpers';
 import { seedPayload } from '../e2e/seed-records';
+import { deleteGameDb } from '../e2e/local-db';
 
 const OUT = 'docs/screenshots/phase-2c';
 const DESKTOP = { width: 1440, height: 900 };
@@ -88,6 +89,7 @@ async function seed(page: Page, payload: unknown = seedPayload(), practice = tru
     },
     [JSON.stringify(payload), practice] as const,
   );
+  await deleteGameDb(page); // legacy data → migrated on the next page load (ADR-001)
 }
 
 async function setup(page: Page, preset: string, fastest = true) {
