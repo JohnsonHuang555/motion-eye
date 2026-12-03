@@ -6,6 +6,7 @@
 import { createRequire } from 'node:module';
 import { expect, test, type Page } from '@playwright/test';
 import { readMovingTarget } from './helpers';
+import { deleteDocuments, deleteGameDb, putDocuments } from './local-db';
 import { seedPayload } from './seed-records';
 
 const require = createRequire(import.meta.url);
@@ -40,6 +41,7 @@ async function seed(
     },
     [JSON.stringify(payload), extra] as const,
   );
+  await deleteGameDb(page); // legacy data → migrated on the next page load (ADR-001)
 }
 
 test('A-1 dialogs, notices and settings states have no axe violations', async ({ page }) => {
@@ -79,12 +81,12 @@ test('A-1 dialogs, notices and settings states have no axe violations', async ({
   await page.getByTestId('clear-cancel').click();
 
   // Partial export confirmation (broken practice history)
-  await page.evaluate(() => localStorage.setItem('motion-eye:practice:history', '{broken'));
+  await putDocuments(page, { 'motion-eye:practice:history': '{broken' });
   await page.getByTestId('data-export').click();
   await expect(page.getByTestId('export-partial')).toBeVisible();
   expect(await axe(page), 'partial export').toEqual([]);
   await page.getByTestId('export-partial-cancel').click();
-  await page.evaluate(() => localStorage.removeItem('motion-eye:practice:history'));
+  await deleteDocuments(page, ['motion-eye:practice:history']);
 
   // Practice pause dialog and practice result with the QA export
   await page.goto('/practice');

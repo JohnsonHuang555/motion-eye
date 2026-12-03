@@ -181,6 +181,9 @@ function abortingFactory(): IDBFactory {
   return factory;
 }
 
+let timed: { store: ReturnType<typeof createGameDataStore>; ticket: SaveTicket | null } | null =
+  null;
+
 function install() {
   const store = () => createGameDataStore();
   const ticket = (scope: EpochScope, id: string) => store().openTicket(scope, id);
@@ -201,10 +204,14 @@ function install() {
     savePractice: async (id: string, t?: SaveTicket | null) =>
       (await store().savePractice(harnessSummary(id), t === undefined ? ticket('practice', id) : t))
         .status,
-    saveWithTimeout: (id: string, txTimeoutMs: number) => {
+    /** Opens a tab with a short transaction timeout and takes the run's ticket (before any hold). */
+    prepareTimedSave: async (id: string, txTimeoutMs: number) => {
       const s = createGameDataStore({ db: createAppLocalDb({ txTimeoutMs }) });
-      return s.saveClassic(harnessRecord(id), s.openTicket('classic', id));
+      timed = { store: s, ticket: await s.openTicket('classic', id) };
+      return timed.ticket !== null;
     },
+    runTimedSave: (id: string) =>
+      timed ? timed.store.saveClassic(harnessRecord(id), timed.ticket) : null,
     saveAborted: (id: string) => {
       const s = createGameDataStore({
         db: createAppLocalDb({ getIndexedDB: () => abortingFactory() }),
@@ -228,8 +235,24 @@ function install() {
         bests: snap.rulesetBests,
         health: snap.health,
         epoch: docs.get('motion-eye:data-epoch') ?? null,
+        backups: [...docs.keys()].filter((k) => k.startsWith(`${STORAGE_KEY}:corrupted:`)).length,
         practiceCount: createPracticeRepository({ getStorage: () => view }).list().value.length,
       };
+    },
+    /** Damages the stored ledger (as an old bug / manual edit would) — the next save recovers it. */
+    damageRecoveryNote: async () => {
+      const db = await rawDb();
+      await new Promise<void>((resolve) => {
+        const tx = db.transaction(DOCUMENT_STORE, 'readwrite');
+        const store = tx.objectStore(DOCUMENT_STORE);
+        const g = store.get(STORAGE_KEY);
+        g.onsuccess = () => {
+          const p = JSON.parse(g.result as string);
+          store.put(JSON.stringify({ ...p, recentSessionIds: 'damaged' }), STORAGE_KEY);
+        };
+        tx.oncomplete = () => resolve();
+      });
+      db.close();
     },
     unsafeSlowSave,
     holdTransaction,

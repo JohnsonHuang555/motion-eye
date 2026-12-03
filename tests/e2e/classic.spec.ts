@@ -6,10 +6,11 @@ import {
   simulateHidden,
   waitForAnswering,
 } from './helpers';
+import { readStored, resetLocalData } from './local-db';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
+  await resetLocalData(page);
 });
 
 test('1–3 home → play → countdown → target plays → answers open only afterwards', async ({
@@ -50,9 +51,7 @@ test('4–7 choice judgements, three lives, result screen, retry', async ({ page
   await expect(page.getByTestId('result-correct')).toHaveText('1');
   await expect(page.getByTestId('result-accuracy')).toHaveText('25%');
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
-  const stored = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem('motion-eye:records') ?? '{}'),
-  );
+  const stored = (await readStored<Record<string, any>>(page, 'motion-eye:records')) ?? {}; // eslint-disable-line @typescript-eslint/no-explicit-any
   expect(stored.version).toBe(2);
   expect(stored.lifetimeStats.totalGames).toBe(1);
   expect(stored.records).toHaveLength(1);

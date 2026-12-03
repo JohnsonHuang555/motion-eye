@@ -5,22 +5,26 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { collectErrors, playOne, readMovingTarget, waitForAnswering } from './helpers';
+import { deleteGameDb, readStored, resetLocalData } from './local-db';
 
 const RECORDS = 'motion-eye:records';
 const TUTORIAL = 'motion-eye:tutorial';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
+  await resetLocalData(page);
   await page.context().clearCookies();
 });
 
+/** Game records live in IndexedDB (ADR-001); the tutorial progress stays in localStorage. */
 const stored = (page: Page, key: string) =>
-  page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), key);
+  key === RECORDS
+    ? readStored(page, key)
+    : page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), key);
 
-/** A valid record of the current ruleset (for seeding a previous personal best). */
-const seedBest = (page: Page, score: number) =>
-  page.evaluate(
+/** A valid record of the current ruleset (legacy data, migrated on the next page load). */
+const seedBest = async (page: Page, score: number) => {
+  await page.evaluate(
     ([k, s]) =>
       localStorage.setItem(
         k as string,
@@ -54,6 +58,8 @@ const seedBest = (page: Page, score: number) =>
       ),
     [RECORDS, score] as const,
   );
+  await deleteGameDb(page);
+};
 
 test('2–3 mode selection enters Classic; unavailable modes cannot start a game', async ({
   page,

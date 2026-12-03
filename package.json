@@ -25,6 +25,7 @@
     "screenshots": "playwright test -c playwright.visual.config.ts",
     "screenshots:2c": "playwright test -c playwright.visual.config.ts tests/visual/phase-2c.spec.ts",
     "screenshots:2c-review": "playwright test -c playwright.visual.config.ts tests/visual/phase-2c-review.spec.ts",
+    "screenshots:2d1-review": "playwright test -c playwright.visual.config.ts tests/visual/phase-2d1-review.spec.ts",
     "test:e2e:concurrency": "playwright test tests/e2e/concurrency.spec.ts",
     "test:e2e:cross-browser": "playwright test -c playwright.cross-browser.config.ts",
     "balance:simulate": "vitest run --config vitest.analysis.config.ts && prettier --write docs/analysis",

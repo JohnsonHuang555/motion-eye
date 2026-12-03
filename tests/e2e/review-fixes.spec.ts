@@ -4,12 +4,13 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { collectErrors, playOne, readMovingTarget, simulateHidden } from './helpers';
+import { deleteGameDb, readStored, resetLocalData } from './local-db';
 
 const KEY = 'motion-eye:records';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
-  await page.evaluate(() => localStorage.clear());
+  await resetLocalData(page);
 });
 
 /** 1 correct + 3 wrong = a formal run worth 100 points. */
@@ -22,8 +23,8 @@ async function playFormalRun(page: Page, onFinalFeedback?: () => Promise<void>) 
   await expect(page.getByTestId('result')).toBeVisible();
 }
 
-const stored = (page: Page) =>
-  page.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? 'null'), KEY);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const stored = (page: Page) => readStored<any>(page, KEY);
 
 test('home shows the current-ruleset best; older-ruleset records are kept but not shown', async ({
   page,
@@ -62,6 +63,7 @@ test('home shows the current-ruleset best; older-ruleset records are kept but no
       }),
     );
   }, KEY);
+  await deleteGameDb(page); // legacy data → migrated on the next load (ADR-001)
   await page.reload();
   await expect(page.getByTestId('best-score-value')).toHaveText('尚無紀錄');
 
@@ -112,12 +114,19 @@ test('an effective stage resize aborts the run — also on the first resize afte
 });
 
 test('when saving fails the result is still shown with a clear message', async ({ page }) => {
+  // ADR-001: records are IndexedDB documents — the browser refuses writing that document (quota).
   await page.addInitScript((k) => {
-    const original = Storage.prototype.setItem;
-    Storage.prototype.setItem = function (key: string, value: string) {
-      if (key === k) throw new DOMException('full', 'QuotaExceededError');
-      return original.call(this, key, value);
-    };
+    for (const m of ['put', 'add'] as const) {
+      const original = IDBObjectStore.prototype[m];
+      IDBObjectStore.prototype[m] = function (
+        this: IDBObjectStore,
+        value: unknown,
+        key?: IDBValidKey,
+      ) {
+        if (key === k) throw new DOMException('full', 'QuotaExceededError');
+        return original.call(this, value, key);
+      } as never;
+    }
   }, KEY);
   await page.goto('/play');
   await playFormalRun(page);

@@ -75,3 +75,42 @@ export async function classicPayload(page: Page): Promise<{
   const raw = await getDocument(page, RECORDS_KEY);
   return raw === null ? null : JSON.parse(raw);
 }
+
+/**
+ * Deletes the game database of this origin (the open app connection closes on versionchange). The next
+ * app open recreates it and imports any legacy localStorage game keys present at that moment — i.e. the
+ * same path a browser with pre-ADR-001 data takes.
+ */
+export const deleteGameDb = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string>((resolve) => {
+        const req = indexedDB.deleteDatabase('motion-eye-local');
+        req.onsuccess = () => resolve('deleted');
+        req.onerror = () => resolve('error');
+        setTimeout(() => resolve('timeout'), 5000);
+      }),
+  );
+
+/** Test isolation: this context's localStorage + game database emptied (never another origin's data). */
+export async function resetLocalData(page: Page): Promise<void> {
+  await page.evaluate(() => localStorage.clear()); // isolated test context only
+  await deleteGameDb(page);
+}
+
+/**
+ * Seeds legacy localStorage game data (as written before ADR-001) and deletes the database, so the next
+ * page load migrates exactly these documents.
+ */
+export async function seedLegacy(page: Page, entries: Record<string, string>): Promise<void> {
+  await page.evaluate((e) => {
+    for (const [k, v] of Object.entries(e)) localStorage.setItem(k, v);
+  }, entries);
+  await deleteGameDb(page);
+}
+
+/** Parsed committed document (null when absent). */
+export async function readStored<T = unknown>(page: Page, key: string): Promise<T | null> {
+  const raw = await getDocument(page, key);
+  return raw === null ? null : (JSON.parse(raw) as T);
+}

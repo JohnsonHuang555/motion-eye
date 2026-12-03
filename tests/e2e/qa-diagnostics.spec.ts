@@ -5,6 +5,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { readMovingTarget, waitForAnswering } from './helpers';
+import { getDocument } from './local-db';
 
 test('QA-1 off by default: no QA export on the result screen', async ({ page }) => {
   await page.goto('/practice');
@@ -75,4 +76,5 @@ test('QA-2 enabled → CSV with per-round timing, no answers, no storage writes'
   const keys = await page.evaluate(() => Object.keys(localStorage).sort());
   expect(keys.filter((k) => /qa/i.test(k))).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem('motion-eye:records'))).toBeNull();
+  expect(await getDocument(page, 'motion-eye:records')).toBeNull(); // debug runs: never stored
 });

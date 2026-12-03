@@ -4,6 +4,7 @@
  * a real-device test.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { getDocument } from './local-db';
 
 const VIEWPORTS = [
   [360, 640],
@@ -145,4 +146,5 @@ test('the layout fixture never writes player data', async ({ page }) => {
   expect(keys.filter((k) => k.startsWith('motion-eye:') && k !== 'motion-eye:tutorial')).toEqual(
     [],
   );
+  expect(await getDocument(page, 'motion-eye:records')).toBeNull(); // nor in IndexedDB (ADR-001)
 });

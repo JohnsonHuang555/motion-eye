@@ -6,6 +6,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { collectErrors, readMovingTarget, simulateHidden, waitForAnswering } from '../e2e/helpers';
 import { seedPayload } from '../e2e/seed-records';
+import { deleteGameDb } from '../e2e/local-db';
 
 const isMobile = (page: Page) => (page.viewportSize()?.width ?? 1440) < 600;
 
@@ -147,6 +148,7 @@ test('S-6 local storage recovery notice', async ({ page }) => {
     (payload) => localStorage.setItem('motion-eye:records', payload),
     JSON.stringify({ ...p, meta: { ...p.meta, recovery: { issues: 123 } } }),
   );
+  await deleteGameDb(page); // legacy data → migrated on the next page load (ADR-001)
   await page.goto('/profile');
   await expect(page.getByTestId('recovery-notice')).toHaveAttribute('data-state', 'partial');
 });

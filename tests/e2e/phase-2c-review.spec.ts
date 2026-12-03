@@ -4,6 +4,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 import { readMovingTarget, waitForAnswering } from './helpers';
+import { deleteGameDb, getDocument } from './local-db';
 import { seedPayload } from './seed-records';
 
 async function seed(
@@ -19,6 +20,7 @@ async function seed(
     },
     [JSON.stringify(payload), extra] as const,
   );
+  await deleteGameDb(page); // legacy data → migrated on the next page load (ADR-001)
 }
 
 async function answerChoice(page: Page) {
@@ -49,7 +51,7 @@ test('R-1 P1-03 rapid pause / resume never interrupts the practice or counts a v
   await expect(page.getByTestId('game')).not.toHaveAttribute('data-phase', 'INTERRUPTED');
   await answerChoice(page);
   await expect(page.getByTestId('practice-rounds-done')).toContainText('2 / 20');
-  expect(await page.evaluate(() => localStorage.getItem('motion-eye:records'))).toBeNull();
+  expect(await getDocument(page, 'motion-eye:records')).toBeNull();
 });
 
 test('R-2 P2-01 clearing practice data resets the practice setup without a reload', async ({
@@ -99,10 +101,10 @@ test('R-4 P2-02 a failed export downloads nothing, says so, and keeps the data',
   await seed(page);
   await page.goto('/settings');
   await page.getByTestId('data-clear-all').click();
-  // test harness: make storage reads fail in THIS context only
+  // test harness: make the game database unreadable in THIS context only (ADR-001)
   await page.evaluate(() => {
-    Storage.prototype.getItem = () => {
-      throw new DOMException('denied', 'SecurityError');
+    IDBDatabase.prototype.transaction = () => {
+      throw new DOMException('denied', 'UnknownError');
     };
   });
   let downloaded = false;
@@ -116,7 +118,7 @@ test('R-4 P2-02 a failed export downloads nothing, says so, and keeps the data',
   expect(downloaded).toBe(false);
   await page.getByTestId('clear-cancel').click();
   await page.reload();
-  expect(await page.evaluate(() => localStorage.getItem('motion-eye:records'))).not.toBeNull();
+  expect(await getDocument(page, 'motion-eye:records')).not.toBeNull();
 });
 
 test('R-5 P2-04 all versions + score sort shows the cross-ruleset notice', async ({ page }) => {
