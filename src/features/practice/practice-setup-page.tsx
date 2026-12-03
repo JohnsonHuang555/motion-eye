@@ -45,7 +45,9 @@ export function PracticeSetupPage() {
   return (
     <SitePage>
       <SiteHeader />
-      {hydrated ? <PracticeSetup /> : <main id="main" className="flex-1" />}
+      {/* The placeholder reserves a full viewport so the footer does not jump when the form (read from
+          local storage after hydration) appears — Phase 2D-1 lab CLS 0.28 → 0 on a 390 × 844 phone. */}
+      {hydrated ? <PracticeSetup /> : <main id="main" className="min-h-svh flex-1" />}
       <SiteFooter />
     </SitePage>
   );
